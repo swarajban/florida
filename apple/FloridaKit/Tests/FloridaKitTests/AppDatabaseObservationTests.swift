@@ -88,6 +88,32 @@ import Testing
         #expect(renamed?.placements.map(\.task.title) == ["Send report"])
     }
 
+    @Test(.timeLimit(.minutes(1))) func crossDayEventMoveUpdatesBothAgendas() async throws {
+        let db = try AppDatabase.inMemory()
+        let event = Fixtures.event(id: "move", start: "2026-11-12T11:30:00Z", end: "2026-11-12T12:30:00Z")
+        try db.apply(SyncResponse(cursor: "initial", events: [event], calendars: [Fixtures.calendar()]))
+        let from = Fixtures.instant("2026-11-12T00:00:00Z")
+        let to = Fixtures.instant("2026-11-13T00:00:00Z")
+        var source = db.observeAgenda(for: from, calendar: Fixtures.utc).makeAsyncIterator()
+        var destination = db.observeAgenda(for: to, calendar: Fixtures.utc).makeAsyncIterator()
+        #expect(try await source.next()?.events.map(\.id) == [event.id])
+        #expect(try await destination.next()?.events == [])
+        var moved = event
+        moved.startAt = Fixtures.instant("2026-11-13T11:45:00Z")
+        moved.endAt = Fixtures.instant("2026-11-13T12:45:00Z")
+        try db.saveEvent(moved, original: event)
+
+        #expect(try db.event(id: event.id)?.startAt == moved.startAt)
+        #expect(try await source.next()?.events == [])
+        let saved = try await destination.next()?.events.first
+        #expect(saved?.startAt == moved.startAt)
+        #expect(saved?.endAt == moved.endAt)
+        let body = try #require(try db.pendingWrites().first?.body)
+        let queued = try JSONCoding.decoder.decode(EventWrite.self, from: body)
+        #expect(queued.startAt == moved.startAt)
+        #expect(queued.endAt == moved.endAt)
+    }
+
     @Test func placementsCategoriesAndPendingCountObserveTheirTables() async throws {
         let db = try AppDatabase.inMemory()
         var placements = db.observePlacements().makeAsyncIterator()

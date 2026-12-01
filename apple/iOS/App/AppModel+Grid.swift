@@ -30,7 +30,7 @@ extension AppModel {
         stopObservingGrid()
         guard let database else { return }
         let calendar = calendar
-        gridDays = days.compactMap { try? database.agenda(for: $0, calendar: calendar) }
+        storedGridDays = days.compactMap { try? database.agenda(for: $0, calendar: calendar) }
         var tasks: [Task<Void, Never>] = []
         for day in days {
             tasks.append(Task { [weak self] in
@@ -46,6 +46,17 @@ extension AppModel {
         gridObservation = GridObservation(days: days, tasks: tasks)
     }
 
+    func refreshGridAfterEventMove(from previous: CalendarEvent, to moved: CalendarEvent) {
+        guard let database, let oldStart = previous.startAt, let oldEnd = previous.endAt,
+              let newStart = moved.startAt, let newEnd = moved.endAt else { return }
+        storedGridDays = storedGridDays.map { agenda in
+            guard let day = calendar.dateInterval(of: .day, for: agenda.day),
+                  (oldStart < day.end && oldEnd > day.start) || (newStart < day.end && newEnd > day.start)
+            else { return agenda }
+            return (try? database.agenda(for: agenda.day, calendar: calendar)) ?? agenda
+        }
+    }
+
     /// Cancels the grid observations when the grid leaves the screen. `gridDays` keeps its last
     /// value: the next `setGridRange` replaces it with a fresh synchronous read.
     func stopObservingGrid() {
@@ -58,13 +69,13 @@ extension AppModel {
     /// grid is not re-laid out for nothing.
     private func applyGridAgenda(_ agenda: DayAgenda) {
         guard gridObservation?.days.contains(agenda.day) == true else { return }
-        if let index = gridDays.firstIndex(where: { $0.day == agenda.day }) {
-            if gridDays[index] != agenda {
-                gridDays[index] = agenda
+        if let index = storedGridDays.firstIndex(where: { $0.day == agenda.day }) {
+            if storedGridDays[index] != agenda {
+                storedGridDays[index] = agenda
             }
         } else {
-            gridDays.append(agenda)
-            gridDays.sort { $0.day < $1.day }
+            storedGridDays.append(agenda)
+            storedGridDays.sort { $0.day < $1.day }
         }
     }
 }

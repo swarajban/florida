@@ -434,8 +434,9 @@ struct DayGridView: View {
         case .task(let scheduled):
             model.pin(scheduled.task, at: current.start)
         case .event(let event):
-            guard model.canEdit(event) else { return }
-            model.reschedule(event, start: current.start, end: current.end)
+            if model.canEdit(event), model.reschedule(event, start: current.start, end: current.end) {
+                rebuildLayout(inputs)
+            }
         case .ghost, .suggestion, .plan, .catchUp:
             break
         }

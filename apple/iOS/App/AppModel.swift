@@ -127,13 +127,10 @@ final class AppModel {
     @ObservationIgnored var observers: [Task<Void, Never>] = []
     @ObservationIgnored var agendaObserver: Task<Void, Never>?
     /// Events and task blocks of the days the hour grid shows (`AppModel+Grid`).
-    private var storedGridDays: [DayAgenda] = []
+    var storedGridDays: [DayAgenda] = []
     var gridDays: [DayAgenda] {
-        get {
-            let somedayIDs = somedayTaskIDs
-            return storedGridDays.map { visibleTaskPlan($0, excluding: somedayIDs) }
-        }
-        set { storedGridDays = newValue }
+        let somedayIDs = somedayTaskIDs
+        return storedGridDays.map { visibleTaskPlan($0, excluding: somedayIDs) }
     }
     @ObservationIgnored var gridObservation: GridObservation?
 
