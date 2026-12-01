@@ -59,24 +59,9 @@ struct DayGridGeometry: Equatable {
         return index < dayCount ? index : nil
     }
 
-    /// The column nearest `x`, for a dragged block whose centre left the columns: over the gutter
-    /// it is the first day, past the right edge the last.
-    func nearestDayIndex(atX x: CGFloat) -> Int {
-        guard dayCount > 0 else { return 0 }
-        return dayIndex(atX: x) ?? (x < gutterWidth ? 0 : dayCount - 1)
-    }
-
     /// The slot a tap on empty grid stands for: the nearest slot boundary, kept one slot above
     /// midnight so the new item starts inside the day.
     func slotMinute(atY y: CGFloat) -> Int {
         min(grid.snappedMinute(forY: Double(y)), DayLayout.minutesPerDay - grid.slotMinutes)
-    }
-
-    /// Where a lifted block of `spanMinutes` lands with its top edge at `topY` and its centre at
-    /// `centerX`: the nearest column and slot, kept inside the day.
-    func dropSlot(topY: CGFloat, centerX: CGFloat, spanMinutes: Int) -> (dayIndex: Int, startMinute: Int) {
-        let latest = max(0, DayLayout.minutesPerDay - spanMinutes)
-        let minute = min(grid.snappedMinute(forY: Double(topY)), latest)
-        return (nearestDayIndex(atX: centerX), minute)
     }
 }

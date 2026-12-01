@@ -1054,6 +1054,54 @@ final class SmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testDragTimedEventToNextVisibleDay() {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 12))!
+        let day = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: day)!
+        let app = launch(mode: "threeDays", demoNow: now)
+        addTeardownBlock { @MainActor [self] in
+            capture(app, "timed-event-drop-final")
+        }
+        let event = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Design review: scheduler v2")).firstMatch
+        let heading = app.buttons["Go to day"]
+        let todayHeader = element(day.formatted(.dateTime.weekday(.wide).month(.wide).day()), in: app)
+        let nextHeader = element(tomorrow.formatted(.dateTime.weekday(.wide).month(.wide).day()), in: app)
+        let ready = event.waitForExistence(timeout: 5) && waitForHittable(event)
+        let source = event.frame
+        let nextColumnLeft = (todayHeader.frame.midX + nextHeader.frame.midX) / 2
+        guard ready, nextColumnLeft > source.midX, nextHeader.frame.midX > nextColumnLeft else {
+            captureFailure(app, "timed-event-drop-source")
+            XCTFail("Invalid drag source: event=\(source) hittable=\(ready) today=\(todayHeader.frame) next=\(nextHeader.frame)")
+            return
+        }
+
+        let headingBefore = heading.value as? String
+        let from = event.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: nextColumnLeft + 6 - app.frame.minX, dy: source.midY + (source.height + 1) / 4 - app.frame.minY))
+        from.press(forDuration: 0.5, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.25)
+
+        let start = calendar.date(bySettingHour: 11, minute: 45, second: 0, of: tomorrow)!
+        let end = start.addingTimeInterval(60 * 60)
+        let expected = "\(start.formatted(date: .omitted, time: .shortened)) – \(end.formatted(date: .omitted, time: .shortened))"
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: event)
+        let result = XCTWaiter.wait(for: [saved], timeout: 5)
+        let destination = event.frame
+        let headingAfter = heading.value as? String
+        guard result == .completed, destination.minX >= nextColumnLeft - 1,
+              destination.maxX <= nextHeader.frame.midX * 2 - nextColumnLeft + 1,
+              headingAfter == headingBefore else {
+            captureFailure(app, "timed-event-drop-assertion")
+            XCTFail("Expected next-day \(expected); value=\(String(describing: event.value)) source=\(source) "
+                    + "destination=\(destination) columnLeft=\(nextColumnLeft) nextHeader=\(nextHeader.frame) "
+                    + "heading=\(String(describing: headingBefore)) → \(String(describing: headingAfter))")
+            return
+        }
+    }
+
+    @MainActor
     func testHalfHourDragAtDemoTimes() {
         continueAfterFailure = false
         let calendar = Calendar.current
