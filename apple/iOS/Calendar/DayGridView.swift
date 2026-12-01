@@ -89,6 +89,7 @@ struct DayGridView: View {
             }
         }
         .onChange(of: dayCount) { _, _ in
+            cancelDrag()
             visibleHeight = 0
             carouselStart = DateNavigation.shift(model.selectedDay, by: -Self.carouselPadding, calendar: model.calendar)
             observeDays()
@@ -144,6 +145,7 @@ struct DayGridView: View {
             }
         }
         .onChange(of: model.selectedDay) { _, day in
+            cancelDrag()
             isPanningDays = false
             if let index = days.firstIndex(of: day), index <= days.count - dayCount {
                 let x = CGFloat(index) * geometry.columnWidth
@@ -154,6 +156,7 @@ struct DayGridView: View {
             }
         }
         .onChange(of: geometry.columnWidth) { _, width in
+            cancelDrag()
             if let index = days.firstIndex(of: model.selectedDay) {
                 horizontalPosition.scrollTo(x: CGFloat(index) * width)
             }
@@ -273,13 +276,15 @@ struct DayGridView: View {
                         .modifier(HoldToMove(
                             isEnabled: block.canMove,
                             gesture: BlockMoveGesture(
-                                onLift: { lift(block, geometry: geometry) },
-                                onMove: { follow($0, geometry: geometry, days: days) },
-                                onDrop: { translation in
-                                    follow(translation, geometry: geometry, days: days)
-                                    drop()
+                                onLift: { lift(block, at: $0, geometry: geometry, days: days) },
+                                onMove: { finger in
+                                    guard let drag, drag.block.id == block.id else { return }
+                                    drag.move(to: finger, calendar: model.calendar)
                                 },
-                                onCancel: { cancelDrag() })))
+                                onDrop: { drop(block.id, at: $0) },
+                                onCancel: {
+                                    if drag?.block.id == block.id { cancelDrag() }
+                                })))
                         .onTapGesture {
                             open(block)
                         }
@@ -287,23 +292,15 @@ struct DayGridView: View {
                             block: block, taking: $takingSuggestion, now: now, calendar: model.calendar,
                             onTake: { model.take($0) }, onEdit: { onEditTask($0.task) }))
                 }
+                if let drag {
+                    LiftedGridBlock(drag: drag, geometry: geometry)
+                }
             }
             .frame(width: geometry.width, height: geometry.dayHeight, alignment: .topLeading)
             .mask(Rectangle().padding(.leading, max(0, pinnedGutterX + geometry.gutterWidth)))
-            if let drag {
-                let rect = drag.rect(in: geometry)
-                DayGridBlockView(
-                    block: drag.block, timeText: drag.timeText, showsTime: rect.height >= geometry.timeTextHeight,
-                    isPast: false, isLifted: true)
-                    .frame(width: rect.width, height: rect.height)
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
-                    .scaleEffect(1.03)
-                    .offset(x: rect.minX, y: rect.minY)
-                    .allowsHitTesting(false)
-                    .animation(.snappy(duration: 0.12), value: drag)
-            }
         }
         .frame(width: geometry.width, height: geometry.dayHeight, alignment: .topLeading)
+        .coordinateSpace(name: BlockMoveGesture.gridSpace)
     }
 
     /// What the layout is built from. Compared on every body evaluation (a few dozen small
@@ -411,41 +408,35 @@ struct DayGridView: View {
     // `BlockMoveGesture` on each block calls these. Before its hold completes the scroll view
     // owns any movement (a finger that travels first scrolls, a quick tap opens); once it
     // completes the block lifts, scrolling is disabled for the rest of the touch
-    // (`scrollDisabled(drag != nil)`), and the finger's travel moves the block in whole slots
-    // across the columns.
+    // (`scrollDisabled(drag != nil)`). The preview follows the finger; only the drop snaps.
 
-    private func lift(_ block: DayGridLayout.Block, geometry: DayGridGeometry) {
+    private func lift(_ block: DayGridLayout.Block, at finger: CGPoint, geometry: DayGridGeometry, days: [Date]) {
         guard block.canMove, drag == nil else { return }
+        let visible = visibleDayIndices(columnWidth: geometry.columnWidth)
+        guard visible.contains(block.dayIndex) else { return }
         // A read-only calendar's event never lifts: the toast says why instead of a block that
         // follows the finger and then snaps back.
         if case .event(let event) = block.item, !model.requireEditable(event) { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(.snappy(duration: 0.15)) {
-            drag = BlockDrag(block: block, homeRect: geometry.rect(for: block))
-        }
-    }
-
-    private func follow(_ translation: CGSize, geometry: DayGridGeometry, days: [Date]) {
-        guard var current = drag else { return }
-        if current.move(by: translation, geometry: geometry, days: days, calendar: model.calendar) {
-            drag = current
-        }
+        drag = BlockDrag(
+            block: block, grab: finger, geometry: geometry, days: days,
+            visibleDays: dayCount == 1 ? block.dayIndex..<(block.dayIndex + 1) : visible)
     }
 
     /// Tasks are pinned at the new start (the scheduler keeps them there); events keep their
     /// duration and move only when the calendar lets us write, otherwise the block snaps back.
-    private func drop() {
-        guard let current = drag else { return }
-        withAnimation(.snappy(duration: 0.2)) {
-            drag = nil
-        }
+    private func drop(_ blockID: String, at finger: CGPoint) {
+        guard let current = drag, current.block.id == blockID else { return }
+        current.move(to: finger, calendar: model.calendar)
+        drag = nil
         guard current.hasMoved else { return }
         switch current.block.item {
         case .task(let scheduled):
             model.pin(scheduled.task, at: current.start)
         case .event(let event):
-            guard model.canEdit(event) else { return }
-            model.reschedule(event, start: current.start, end: current.end)
+            if model.canEdit(event), model.reschedule(event, start: current.start, end: current.end) {
+                rebuildLayout(inputs)
+            }
         case .ghost, .suggestion, .plan, .catchUp:
             break
         }
@@ -454,10 +445,7 @@ struct DayGridView: View {
     /// The system took the touch away (a call banner, an edge swipe): the block goes back and
     /// nothing is written.
     private func cancelDrag() {
-        guard drag != nil else { return }
-        withAnimation(.snappy(duration: 0.2)) {
-            drag = nil
-        }
+        drag = nil
     }
 }
 

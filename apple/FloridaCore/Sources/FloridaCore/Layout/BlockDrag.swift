@@ -34,3 +34,49 @@ public struct BlockDrag: Hashable, Sendable {
             matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward) ?? dayStart
     }
 }
+
+public struct GridBlockDrag: Sendable {
+    public struct Slot: Equatable, Sendable {
+        public let dayIndex: Int
+        public let startMinute: Int
+
+        public init(dayIndex: Int, startMinute: Int) {
+            self.dayIndex = dayIndex
+            self.startMinute = startMinute
+        }
+
+        public func dates(onDay day: Date, duration: TimeInterval, calendar: Calendar) -> (start: Date, end: Date) {
+            let start = BlockDrag.date(onDay: day, minute: startMinute, calendar: calendar)
+            return (start, start.addingTimeInterval(duration))
+        }
+    }
+
+    public let home: Slot
+    public let grab: CGPoint
+    private let spanMinutes: Int
+
+    public init(home: Slot, grab: CGPoint, spanMinutes: Int) {
+        self.home = home
+        self.grab = grab
+        self.spanMinutes = spanMinutes
+    }
+
+    public func target(
+        at finger: CGPoint, grid: TimeGrid, gutterWidth: Double, columnWidth: Double, visibleDays: Range<Int>
+    ) -> Slot {
+        guard columnWidth > 0, !visibleDays.isEmpty else { return home }
+        let column = floor((Double(finger.x) - gutterWidth) / columnWidth)
+        let dayIndex = Int(min(max(column, Double(visibleDays.lowerBound)), Double(visibleDays.upperBound - 1)))
+        let dy = Double(finger.y - grab.y)
+        let homeY = grid.y(forMinute: home.startMinute)
+        let slot = max(1, grid.slotMinutes)
+        let latest = max(0, DayLayout.minutesPerDay - spanMinutes)
+        let latestSlot = latest - latest % slot
+        let minute = min(grid.snappedMinute(forY: homeY + dy), latestSlot)
+        if dayIndex == home.dayIndex,
+           abs(dy) < 4 || minute == min(grid.snappedMinute(forY: homeY), latestSlot) {
+            return home
+        }
+        return Slot(dayIndex: dayIndex, startMinute: minute)
+    }
+}

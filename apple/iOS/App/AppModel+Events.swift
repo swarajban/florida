@@ -53,14 +53,16 @@ extension AppModel {
 
     /// Moves the event to `start`–`end` (stored instants: UTC midnights for an all-day event) and
     /// says where it went: "Moved to 3:00 PM", or with the day when that changed too.
-    func reschedule(_ event: CalendarEvent, start: Date, end: Date) {
-        guard requireEditable(event) else { return }
+    func reschedule(_ event: CalendarEvent, start: Date, end: Date) -> Bool {
+        guard requireEditable(event) else { return false }
         let previous = storedVersion(of: event)
         var moved = previous
         moved.startAt = start
         moved.endAt = end
-        guard write({ try $0.saveEvent(moved, original: previous) }) else { return }
+        guard write({ try $0.saveEvent(moved, original: previous) }) else { return false }
+        refreshGridAfterEventMove(from: previous, to: moved)
         showToast(Toast(message: "Moved to \(movedToText(moved, from: previous))", systemImage: "arrow.left.arrow.right", style: .info))
+        return true
     }
 
     /// status is "accepted", "tentative" or "declined". The own entry in the guest list follows,
