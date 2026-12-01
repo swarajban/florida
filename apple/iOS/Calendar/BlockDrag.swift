@@ -14,7 +14,7 @@ final class BlockDrag {
     private(set) var start: Date
     private(set) var end: Date
     private(set) var timeText: String
-    private var slot: GridBlockDrag.Slot
+    @ObservationIgnored private var slot: GridBlockDrag.Slot
 
     init(block: DayGridLayout.Block, grab: CGPoint, geometry: DayGridGeometry, days: [Date], visibleDays: Range<Int>) {
         self.block = block
@@ -22,8 +22,9 @@ final class BlockDrag {
         self.days = days
         self.visibleDays = visibleDays
         homeRect = geometry.rect(for: block)
-        slot = .init(dayIndex: block.dayIndex, startMinute: block.startMinute)
-        anchor = GridBlockDrag(home: slot, grab: grab, spanMinutes: block.spanMinutes)
+        let home = GridBlockDrag.Slot(dayIndex: block.dayIndex, startMinute: block.startMinute)
+        slot = home
+        anchor = GridBlockDrag(home: home, grab: grab, spanMinutes: block.spanMinutes)
         start = block.start
         end = block.end
         timeText = block.timeText
