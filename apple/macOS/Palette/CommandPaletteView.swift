@@ -38,12 +38,23 @@ struct CommandPaletteView: View {
                     .anchorPreference(key: PaletteInputAnchor.self, value: .bounds) { $0 }
             }
             .padding(14)
+            .quickAddLinkDrop(enabled: model.palette.mode == .quickAdd, text: model.palette.text) { text in
+                model.palette.text = text
+                model.palette.caretUTF16 = text.utf16.count
+                model.palette.caretRevision += 1
+                model.dismissPaletteSuggestions()
+            }
             Divider()
             switch model.palette.mode {
             case .quickAdd:
-                QuickAddPreview(
-                    draft: model.palette.draft, category: model.paletteCategory,
-                    unknownHint: model.paletteUnknownHint, calendar: model.taskListCalendar)
+                if let link = model.palette.link {
+                    linkActions(link)
+                }
+                if !model.palette.savesToLater {
+                    QuickAddPreview(
+                        draft: model.palette.draft, category: model.paletteCategory,
+                        unknownHint: model.paletteUnknownHint, calendar: model.taskListCalendar)
+                }
             case .command:
                 PaletteResultList(items: model.palette.commands, selectedIndex: model.palette.selectedIndex) { command in
                     HStack {
@@ -131,6 +142,32 @@ struct CommandPaletteView: View {
         .onChange(of: model.palette.text) {
             model.paletteTextDidChange()
         }
+    }
+
+    private func linkActions(_ link: QuickAddLink) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                QuickAddLinkPicker(selection: Binding(
+                    get: { model.palette.linkDestinationOverride ?? link.defaultDestination },
+                    set: { destination in
+                        model.palette.linkDestinationOverride = destination
+                        model.palette.laterError = nil
+                        if destination == .later { model.palette.suggestions = [] }
+                    }))
+                Spacer()
+                if model.palette.savesToLater {
+                    Button("Save to Later") { model.submitPalette() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("quick-add-save-later")
+                }
+            }
+            if let error = model.palette.laterError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func inputCommand(_ name: String) -> Bool {

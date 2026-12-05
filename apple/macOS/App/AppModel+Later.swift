@@ -2,6 +2,14 @@ import FloridaKit
 import Foundation
 
 extension AppModel {
+    func saveQuickAddLink(_ link: QuickAddLink) -> String? {
+        if let error = writeLater({ try $0.saveLater(url: link.url, title: link.title, kind: link.laterKind) }) {
+            return error
+        }
+        showGhost("Saved to Later")
+        return nil
+    }
+
     func writeLater(_ change: (AppDatabase) throws -> Void) -> String? {
         guard let database else { return "The local store is unavailable." }
         do {

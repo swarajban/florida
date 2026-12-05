@@ -1,8 +1,34 @@
+import AppKit
 import XCTest
 
 /// Exercise the real window and keyboard route, not a second implementation of the screens.
 /// Kept screenshots are exported from the result bundle by CI for light/dark visual review.
 final class SmokeTests: XCTestCase {
+    @MainActor
+    func testQuickAddSavesLinkToLaterFromToolbar() {
+        continueAfterFailure = false
+        let app = launchEssentialFixture("mac-quick-add-later")
+        let toolbar = app.buttons["later-toolbar"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+
+        app.typeKey("c", modifierFlags: [])
+        let input = app.textFields["palette-input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let title = "Quick Add smoke story"
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("\(title) https://example.com/blog/smoke-story", forType: .string))
+        input.typeKey("v", modifierFlags: .command)
+
+        let save = app.buttons["quick-add-save-later"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        toolbar.click()
+        let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testLaterShortcutReadAndCatchUp() {
         continueAfterFailure = false

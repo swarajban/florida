@@ -23,7 +23,15 @@ struct PaletteState {
         case eventResources(eventId: String)
     }
 
-    var text = ""
+    var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            laterError = nil
+            if linkDestinationOverride != nil, link == nil { linkDestinationOverride = nil }
+        }
+    }
+    var linkDestinationOverride: QuickAddLink.Destination?
+    var laterError: String?
     var selectedIndex = 0
     var draft = QuickAddDraft()
     private var removedSourceURL: String?
@@ -55,6 +63,15 @@ struct PaletteState {
 
     var mode: Mode {
         baseMode == .quickAdd && text.hasPrefix(">") ? .command : baseMode
+    }
+
+    var link: QuickAddLink? {
+        mode == .quickAdd ? QuickAddLink(in: text) : nil
+    }
+
+    var savesToLater: Bool {
+        guard let link else { return false }
+        return (linkDestinationOverride ?? link.defaultDestination) == .later
     }
 
     /// The text without the ">" prefix, trimmed.

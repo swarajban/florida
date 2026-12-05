@@ -32,7 +32,7 @@ extension AppModel {
 
     func updatePaletteSuggestions(caretUTF16: Int, selectionLength: Int) {
         palette.caretUTF16 = caretUTF16
-        guard palette.mode == .quickAdd, selectionLength == 0 else {
+        guard palette.mode == .quickAdd, selectionLength == 0, !palette.savesToLater else {
             palette.suggestions = []
             return
         }
@@ -109,6 +109,10 @@ extension AppModel {
 
     /// ⌘↩ in quick add: hands the text to the full editor, which sends it to the AI parser.
     func parsePaletteWithAI() {
+        if palette.savesToLater {
+            submitPalette()
+            return
+        }
         paletteTextDidChange()
         let draft = palette.draft
         let parsed = QuickAddParser.parse(palette.text, now: Date(), calendar: taskListCalendar)
@@ -140,7 +144,13 @@ extension AppModel {
         case .quickAdd:
             paletteTextDidChange()
             DiagnosticsRecorder.shared.record("mac.quickAdd", "submitInput", ["input": .text(palette.text)])
-            if createTask(from: palette.draft, categoryId: palette.completedCategoryId) {
+            if let link = palette.link, palette.savesToLater {
+                if let error = saveQuickAddLink(link) {
+                    palette.laterError = error
+                } else {
+                    closePalette()
+                }
+            } else if createTask(from: palette.draft, categoryId: palette.completedCategoryId) {
                 closePalette()
             }
         case .command:

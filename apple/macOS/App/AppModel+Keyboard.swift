@@ -110,7 +110,7 @@ extension AppModel {
                 parsePaletteWithAI()
                 return true
             }
-            if chord == KeyChord("tab"), palette.mode == .quickAdd, paletteUnknownHint != nil {
+            if chord == KeyChord("tab"), palette.mode == .quickAdd, !palette.savesToLater, paletteUnknownHint != nil {
                 createCategoryFromHint()
                 return true
             }
