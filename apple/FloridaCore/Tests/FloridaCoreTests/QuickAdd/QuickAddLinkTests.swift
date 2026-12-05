@@ -26,9 +26,19 @@ struct QuickAddLinkTests {
     }
 
     @Test(arguments: ["Pick up groceries", "Email mailto:person@example.com",
-                      "ftp://example.com/file", "file:///tmp/story", "http://", "example.com"])
+                      "ftp://example.com/file", "file:///tmp/story", "http://", "example.com",
+                      "Write recap // https://example.com/story", "Write recap -- https://example.com/story"])
     func nonWebLinksAndPlainTextAreIgnored(_ text: String) {
         #expect(QuickAddLink(in: text) == nil)
+    }
+
+    @Test func droppedLinkPreservesTheDraftAndItsNotes() {
+        let draft = "Watch // https://example.com/reference"
+        let inserted = QuickAddLink.insertingDrop("https://youtu.be/example", into: draft)
+        #expect(inserted == "Watch https://youtu.be/example // https://example.com/reference")
+        #expect(QuickAddLink(in: inserted ?? "")?.title == "Watch")
+        #expect(QuickAddLink.insertingDrop("https://vimeo.com/example", into: inserted ?? "") ==
+                "Watch https://vimeo.com/example // https://example.com/reference")
     }
 
     @Test func titleFitsLocalStoreLimitInUTF16() throws {

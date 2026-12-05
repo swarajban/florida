@@ -106,8 +106,12 @@ extension AppModel {
                 return true
             }
             if chord == KeyChord("return", [.command]), palette.mode == .quickAdd {
-                DiagnosticsRecorder.shared.record("mac.keyboard", "parseQuickAddWithAI")
-                parsePaletteWithAI()
+                if palette.savesToLater {
+                    submitPalette()
+                } else {
+                    DiagnosticsRecorder.shared.record("mac.keyboard", "parseQuickAddWithAI")
+                    parsePaletteWithAI()
+                }
                 return true
             }
             if chord == KeyChord("tab"), palette.mode == .quickAdd, !palette.savesToLater, paletteUnknownHint != nil {

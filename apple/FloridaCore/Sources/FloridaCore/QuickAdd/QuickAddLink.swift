@@ -13,13 +13,12 @@ public struct QuickAddLink: Equatable, Sendable {
     public let laterKind: LaterItem.Kind
 
     public init?(in text: String) {
-        guard let token = text.split(whereSeparator: \.isWhitespace).first(where: {
-            $0.lowercased().hasPrefix("http") && LaterItem.webURL(String($0)) != nil
-        }) else { return nil }
+        let body = QuickAddScanner.splitNotes(text).body
+        guard let token = Self.webToken(in: body) else { return nil }
 
         url = String(token)
-        let before = TitleText.trimmingWhitespace(String(text[..<token.startIndex]))
-        let after = TitleText.trimmingWhitespace(String(text[token.endIndex...]))
+        let before = TitleText.trimmingWhitespace(String(body[..<token.startIndex]))
+        let after = TitleText.trimmingWhitespace(String(body[token.endIndex...]))
         let words = [before, after].filter { !$0.isEmpty }.joined(separator: " ")
         var bounded = String(words.prefix(200))
         while bounded.utf16.count > 200 { bounded.removeLast() }
@@ -32,5 +31,25 @@ public struct QuickAddLink: Equatable, Sendable {
             defaultDestination = .task
             laterKind = .other
         }
+    }
+
+    public static func insertingDrop(_ droppedText: String, into draft: String) -> String? {
+        let droppedBody = QuickAddScanner.splitNotes(droppedText).body
+        guard let dropped = webToken(in: droppedBody) else { return nil }
+        let body = QuickAddScanner.splitNotes(draft).body
+        if let existing = webToken(in: body) {
+            return draft.replacingCharacters(in: existing.startIndex..<existing.endIndex, with: dropped)
+        }
+        return [
+            body.trimmingCharacters(in: .whitespacesAndNewlines),
+            droppedBody.trimmingCharacters(in: .whitespacesAndNewlines),
+            String(draft[body.endIndex...]),
+        ].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private static func webToken(in body: Substring) -> Substring? {
+        body.split(whereSeparator: \.isWhitespace).first(where: {
+            $0.prefix(4).lowercased() == "http" && LaterItem.webURL(String($0)) != nil
+        })
     }
 }

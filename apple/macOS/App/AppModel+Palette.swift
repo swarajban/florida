@@ -109,10 +109,6 @@ extension AppModel {
 
     /// ⌘↩ in quick add: hands the text to the full editor, which sends it to the AI parser.
     func parsePaletteWithAI() {
-        if palette.savesToLater {
-            submitPalette()
-            return
-        }
         paletteTextDidChange()
         let draft = palette.draft
         let parsed = QuickAddParser.parse(palette.text, now: Date(), calendar: taskListCalendar)

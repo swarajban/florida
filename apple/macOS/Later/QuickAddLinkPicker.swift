@@ -32,14 +32,9 @@ private struct DroppedLink: Transferable {
 extension View {
     func quickAddLinkDrop(enabled: Bool = true, text: String, update: @escaping (String) -> Void) -> some View {
         dropDestination(for: DroppedLink.self) { items, _ in
-            guard enabled, let dropped = items.first, let link = QuickAddLink(in: dropped.text) else { return false }
-            if let existing = QuickAddLink(in: text), let range = text.range(of: existing.url) {
-                update(text.replacingCharacters(in: range, with: link.url))
-            } else {
-                let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                update([draft, dropped.text.trimmingCharacters(in: .whitespacesAndNewlines)]
-                    .filter { !$0.isEmpty }.joined(separator: " "))
-            }
+            guard enabled, let item = items.first, let updated = QuickAddLink.insertingDrop(item.text, into: text)
+            else { return false }
+            update(updated)
             return true
         }
     }
