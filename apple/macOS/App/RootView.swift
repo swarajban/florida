@@ -161,6 +161,7 @@ struct RootView: View {
                     }
                     .help("Projects (\(MacKeymap.default.shortcut(for: .showProjects)))")
                     .accessibilityIdentifier("open-projects")
+                    laterButton
                     Text("⌘K  Commands")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -191,6 +192,30 @@ struct RootView: View {
                 StatusBarView()
             }
         }
+    }
+
+    private var laterButton: some View {
+        let unreadCount = model.later.queue.count
+        return Button {
+            model.run(.showLater)
+        } label: {
+            Label("Later", systemImage: "bookmark")
+                .padding(.trailing, unreadCount > 0 ? 10 : 0)
+                .overlay(alignment: .topTrailing) {
+                    if unreadCount > 0 {
+                        Text(unreadCount > 99 ? "99+" : unreadCount.formatted())
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .background(Color.accentColor, in: Capsule())
+                            .offset(x: 6, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .help("Later (\(MacKeymap.default.shortcut(for: .showLater)))")
+        .accessibilityValue("\(unreadCount) unread")
+        .accessibilityIdentifier("later-toolbar")
     }
 
     private var paletteOverlay: some View {

@@ -29,6 +29,8 @@ struct EventQuickAddComposer: View {
     @FocusState private var inputFocused: Bool
     @FocusState private var correctionFocused: Bool
     @State private var inputCaret = EventComposerInputCaret()
+    @State private var linkDestinationOverride: QuickAddLink.Destination?
+    @Environment(AppModel.self) private var model
     #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -67,11 +69,15 @@ struct EventQuickAddComposer: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     input
-                    preview
-                    EventGuestsInput(entry: $guests, parsed: session.draft.attendees, compact: true)
-                    Text("Saved locally; Google sends invitations on sync.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    #if os(macOS)
+                    if let link {
+                        QuickAddLinkPicker(selection: Binding(
+                            get: { linkDestinationOverride ?? link.defaultDestination },
+                            set: { linkDestinationOverride = $0; error = nil }),
+                            offersEvent: true)
+                    }
+                    #endif
+                    if savesEvent { eventFields }
                     if let message = error ?? visibleValidation {
                         Label(message, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout)
@@ -88,8 +94,15 @@ struct EventQuickAddComposer: View {
             #endif
             Divider()
             VStack(alignment: .leading, spacing: 12) {
-                destinationLabel
-                actions
+                #if os(macOS)
+                if !savesEvent {
+                    linkSaveAction
+                } else {
+                    eventActions
+                }
+                #else
+                eventActions
+                #endif
             }
             .padding(20)
         }
@@ -121,6 +134,27 @@ struct EventQuickAddComposer: View {
         #endif
     }
 
+    private var savesEvent: Bool {
+        #if os(macOS)
+        linkDestination == .event
+        #else
+        true
+        #endif
+    }
+
+    @ViewBuilder private var eventFields: some View {
+        preview
+        EventGuestsInput(entry: $guests, parsed: session.draft.attendees, compact: true)
+        Text("Saved locally; Google sends invitations on sync.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var eventActions: some View {
+        destinationLabel
+        actions
+    }
+
     private var input: some View {
         VStack(alignment: .leading, spacing: 12) {
             #if os(iOS)
@@ -149,6 +183,9 @@ struct EventQuickAddComposer: View {
         .padding(16)
         .background(FloridaStyle.panel, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(FloridaStyle.rule))
+        #if os(macOS)
+        .quickAddLinkDrop(text: session.text, update: updateText)
+        #endif
     }
 
     private var preview: some View {
@@ -426,6 +463,22 @@ struct EventQuickAddComposer: View {
     }
 
     private func save(trigger: String) {
+        #if os(macOS)
+        if let link, !savesEvent {
+            guard activeField == nil else { return }
+            switch linkDestination {
+            case .later:
+                error = model.saveQuickAddLink(link)
+            case .task:
+                let draft = QuickAddParser.parse(session.text, now: Date(), calendar: model.taskListCalendar)
+                error = model.createTask(from: draft) ? nil : (model.statusMessage ?? "Could not save the task locally.")
+            case .event:
+                return
+            }
+            if error == nil { onCancel() }
+            return
+        }
+        #endif
         guard canSave, activeField == nil, let event = session.event(in: calendars, accounts: accounts) else { return }
         #if os(macOS)
         let recorder = DiagnosticsRecorder.shared
@@ -451,6 +504,9 @@ struct EventQuickAddComposer: View {
 
     private func updateText(_ text: String) {
         session.updateText(text)
+        #if os(macOS)
+        if linkDestinationOverride != nil, link == nil { linkDestinationOverride = nil }
+        #endif
         recordParse()
         error = nil
     }
@@ -463,6 +519,28 @@ struct EventQuickAddComposer: View {
     }
 
     #if os(macOS)
+    private var link: QuickAddLink? {
+        QuickAddLink(in: session.text)
+    }
+
+    private var linkDestination: QuickAddLink.Destination {
+        guard let link else { return .event }
+        return linkDestinationOverride ?? link.defaultDestination
+    }
+
+    private var linkSaveAction: some View {
+        HStack {
+            Spacer()
+            Button(linkDestination == .later ? "Save to Later" : "Add task") {
+                save(trigger: "add-action")
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+            .disabled(activeField != nil)
+            .accessibilityIdentifier("event-quick-add-save-link")
+        }
+    }
+
     private var focusedMacEditor: NSTextView? {
         guard inputFocused, activeField == nil,
               let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
