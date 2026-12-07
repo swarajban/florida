@@ -289,7 +289,7 @@ targets:
       - macOS/Keyboard/KeyChord+NSEvent.swift
       - macOS/Keyboard/MacCommand.swift
       - macOS/Keyboard/MacKeymap.swift
-      - macOS/Palette/FuzzyMatch.swift
+      - macOS/Palette/PaletteState.swift
       - path: macOS/Forms
         optional: true
         includes: [SelectorInput.swift]

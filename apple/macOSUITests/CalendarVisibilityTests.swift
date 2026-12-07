@@ -83,6 +83,43 @@ final class CalendarVisibilityTests: XCTestCase {
     }
 
     @MainActor
+    func testKeyboardFiltersAndTogglesCalendar() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiAppearance", "light"]
+        let search = app.textFields["calendar-visibility-search"]
+        let birthdays = app.checkBoxes["calendar-visibility-row-demo-cal-birthdays"]
+        let ooo = app.checkBoxes["calendar-visibility-row-demo-cal-ooo"]
+        addTeardownBlock { @MainActor in
+            self.attachScreenshot(named: "keyboard-calendar-teardown")
+            if (self.testRun?.failureCount ?? 0) > 0 {
+                print("Calendar filter: \(search.value ?? "missing") at \(search.frame); Birthdays: \(birthdays.value ?? "missing") at \(birthdays.frame)")
+            }
+            app.terminate()
+        }
+
+        app.launch()
+        XCTAssertTrue(app.buttons["calendar-visibility-button"].waitForExistence(timeout: 10))
+        app.typeKey("l", modifierFlags: [.command, .shift])
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual((birthdays.value as? NSNumber)?.intValue, 0)
+
+        app.typeText("brth")
+        XCTAssertEqual(search.value as? String, "brth")
+        XCTAssertTrue(ooo.waitForNonExistence(timeout: 5))
+        app.typeKey(.space, modifierFlags: [])
+        let checked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 1"), object: birthdays)
+        let result = XCTWaiter.wait(for: [checked], timeout: 5)
+        if result != .completed { attachScreenshot(named: "keyboard-calendar-space-failure") }
+        XCTAssertEqual(result, .completed,
+                       "Filter: \(search.value ?? "missing") at \(search.frame); Birthdays: \(birthdays.value ?? "missing") at \(birthdays.frame)")
+        XCTAssertEqual(search.value as? String, "brth")
+        attachScreenshot(named: "keyboard-calendar-filter")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     private func attachScreenshot(named name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

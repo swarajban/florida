@@ -2,6 +2,25 @@ import FloridaKit
 import Testing
 
 struct CalendarShortcutTests {
+    @Test func calendarCommandsMatchByNameAndEmailAlongsideExistingCommands() {
+        let priya = CalendarInfo(id: "priya", accountId: "work", googleId: "priya@work.example",
+                                 summary: "Priya Shah", accessRole: "reader", selected: false, updatedAt: .distantPast)
+        let calendars = [priya]
+
+        for query in ["pri", "@work.example", "show calendar pri"] {
+            let matches = PaletteCommand.matching(query, calendars: calendars)
+            guard case .calendar(let calendar) = matches.first else {
+                Issue.record("Calendar was not the first match for \(query)")
+                continue
+            }
+            #expect(calendar.id == priya.id)
+        }
+        guard case .command(.toggleCalendars) = PaletteCommand.matching("calendars", calendars: calendars).first else {
+            Issue.record("Calendars checklist was not the first match")
+            return
+        }
+    }
+
     @Test(arguments: [
         (AppCommand.previousWeek, ["[", "⌘←", "⇧H"]),
         (AppCommand.nextWeek, ["]", "⌘→", "⇧L"]),

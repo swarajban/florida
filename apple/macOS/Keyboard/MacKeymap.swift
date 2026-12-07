@@ -12,6 +12,8 @@ struct MacKeyBinding: Hashable, Sendable {
 struct MacKeymap: Sendable {
     var bindings: [MacKeyBinding]
 
+    static let calendarChecklistHint = "Type to filter · ↑↓ select · Space/↩ toggle · ⇧Space types a space · Esc close"
+
     /// One row of the help overlay.
     struct HelpItem: Hashable {
         var command: MacCommand

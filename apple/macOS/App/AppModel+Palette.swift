@@ -88,7 +88,7 @@ extension AppModel {
                 "title": .redactedText(palette.draft.title),
             ])
         case .command:
-            break
+            palette.commands = PaletteCommand.matching(palette.query, calendars: canToggleCalendars ? calendars : [])
         }
     }
 
@@ -151,9 +151,16 @@ extension AppModel {
             }
         case .command:
             guard palette.commands.indices.contains(palette.selectedIndex) else { return }
-            let command = palette.commands[palette.selectedIndex]
+            let entry = palette.commands[palette.selectedIndex]
+            if case .calendar(let result) = entry, calendarsById[result.id]?.selected != result.selected {
+                paletteTextDidChange()
+                return
+            }
             closePalette()
-            run(command)
+            switch entry {
+            case .command(let command): run(command)
+            case .calendar(let calendar): toggleCalendarVisibility(id: calendar.id)
+            }
         case .eventResources:
             guard palette.resourceResults.indices.contains(palette.selectedIndex) else { return }
             let resource = palette.resourceResults[palette.selectedIndex]

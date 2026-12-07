@@ -10,6 +10,22 @@ struct SearchResult: Identifiable, Hashable {
     let day: Date?
 }
 
+enum PaletteCommand {
+    case command(MacCommand)
+    case calendar(CalendarInfo)
+
+    static func matching(_ query: String, calendars: [CalendarInfo]) -> [Self] {
+        let entries = MacCommand.paletteCommands.map(Self.command) + calendars.map(Self.calendar)
+        guard !query.isEmpty else { return entries }
+        return FuzzyMatch.ranked(entries) { entry in
+            switch entry {
+            case .command(let command): FuzzyMatch.score(query, in: command.label)
+            case .calendar(let calendar): CalendarVisibilitySearch.score(query, for: calendar, includingAction: true)
+            }
+        }
+    }
+}
+
 /// The palette's text and what it currently means: a quick-add draft, a filtered command list,
 /// search hits, or the categories a task can move to. Quick add becomes command mode while the
 /// text starts with ">".
@@ -35,7 +51,7 @@ struct PaletteState {
     var selectedIndex = 0
     var draft = QuickAddDraft()
     private var removedSourceURL: String?
-    var commands: [MacCommand] = MacCommand.paletteCommands
+    var commands: [PaletteCommand] = []
     var searchResults: [SearchResult] = []
     var categoryResults: [TaskCategory] = []
     var taskResults: [TaskItem] = []
@@ -90,8 +106,7 @@ struct PaletteState {
         }
     }
 
-    /// Re-parses the draft or re-filters the commands; search and move results need the store,
-    /// so `AppModel.paletteTextDidChange` fills them.
+    /// Re-parses the draft; `AppModel.paletteTextDidChange` fills result lists.
     mutating func textDidChange(now: Date, calendar: Calendar) {
         selectedIndex = 0
         switch mode {
@@ -102,9 +117,7 @@ struct PaletteState {
             } else {
                 removedSourceURL = nil
             }
-        case .command:
-            commands = FuzzyMatch.filter(MacCommand.paletteCommands, query: query, label: \.label)
-        case .search, .move, .fit, .eventResources:
+        case .command, .search, .move, .fit, .eventResources:
             break
         }
     }
