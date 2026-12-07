@@ -11,6 +11,7 @@ struct SelectorInput: NSViewRepresentable {
     var caretRevision: Int?
     var selectionChanged: ((String, NSRange, CGRect) -> Void)?
     var manualFocus: ManualFocus?
+    var onKeyDown: ((NSEvent) -> Bool)?
 
     @MainActor
     final class ManualFocus {
@@ -37,6 +38,7 @@ struct SelectorInput: NSViewRepresentable {
         field.font = .systemFont(ofSize: 14)
         field.isPaletteInput = isPaletteInput
         field.autofocus = manualFocus == nil
+        field.onKeyDown = onKeyDown
         manualFocus?.view = field
         if isPaletteInput {
             field.isBezeled = false
@@ -51,6 +53,7 @@ struct SelectorInput: NSViewRepresentable {
 
     func updateNSView(_ field: SelectorTextField, context: Context) {
         context.coordinator.parent = self
+        field.onKeyDown = onKeyDown
         context.coordinator.isUpdating = true
         defer { context.coordinator.isUpdating = false }
         field.placeholderString = placeholder
@@ -218,9 +221,26 @@ final class SelectorWindowHost: NSView {
 final class SelectorTextField: NSTextField {
     var isPaletteInput = false
     var autofocus = true
+    var onKeyDown: ((NSEvent) -> Bool)?
+    private var keyMonitor: Any?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        if window != nil, onKeyDown != nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let handled = MainActor.assumeIsolated {
+                    guard let self, let window = self.window, event.window === window,
+                          let editor = self.currentEditor() as? NSTextView, window.firstResponder === editor,
+                          !editor.hasMarkedText() else { return false }
+                    return self.onKeyDown?(event) ?? false
+                }
+                return handled ? nil : event
+            }
+        }
         guard autofocus, window != nil else { return }
         Task { @MainActor [weak self] in
             guard let self, let window else { return }

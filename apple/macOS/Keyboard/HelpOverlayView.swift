@@ -44,6 +44,11 @@ struct HelpOverlayView: View {
                                 .accessibilityLabel(item.label)
                                 .accessibilityValue(item.shortcut)
                                 .accessibilityIdentifier("help-command-\(item.label)")
+                                if item.command == .toggleCalendars {
+                                    Text(MacKeymap.calendarChecklistHint)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

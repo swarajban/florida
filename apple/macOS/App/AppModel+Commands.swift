@@ -2,6 +2,18 @@ import AppKit
 import FloridaKit
 
 extension AppModel {
+    func toggleCalendarVisibility(id: String) {
+        guard canToggleCalendars, let calendar = calendarsById[id] else { return }
+        setCalendarSelected(id: id, selected: !calendar.selected)
+    }
+
+    func calendarAccountDisambiguation(for calendar: CalendarInfo) -> String? {
+        guard calendars.contains(where: { $0.summary == calendar.summary && $0.accountId != calendar.accountId }) else {
+            return nil
+        }
+        return accounts.first { $0.id == calendar.accountId }?.email ?? "Other calendars"
+    }
+
     /// Asks `RootView` to open the Settings window on `tab`.
     func openSettings(_ tab: SettingsTab) {
         settingsTab = tab

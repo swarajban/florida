@@ -56,13 +56,25 @@ struct CommandPaletteView: View {
                         unknownHint: model.paletteUnknownHint, calendar: model.taskListCalendar)
                 }
             case .command:
-                PaletteResultList(items: model.palette.commands, selectedIndex: model.palette.selectedIndex) { command in
+                PaletteResultList(items: model.palette.commands, selectedIndex: model.palette.selectedIndex) { entry in
                     HStack {
-                        Text(command.label)
-                        Spacer()
-                        Text(MacKeymap.default.shortcut(for: command))
-                            .monospaced()
-                            .foregroundStyle(.secondary)
+                        switch entry {
+                        case .command(let command):
+                            Text(command.label)
+                            Spacer()
+                            Text(MacKeymap.default.shortcut(for: command))
+                                .monospaced()
+                                .foregroundStyle(.secondary)
+                        case .calendar(let result):
+                            let calendar = model.calendarsById[result.id] ?? result
+                            Text(CalendarVisibilitySearch.actionTitle(for: calendar))
+                            Spacer()
+                            let email = CalendarVisibilitySearch.email(for: calendar)
+                            let detail = model.calendarAccountDisambiguation(for: calendar) ?? email
+                            if let detail, detail != calendar.summary {
+                                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
                     }
                 }
             case .search:
