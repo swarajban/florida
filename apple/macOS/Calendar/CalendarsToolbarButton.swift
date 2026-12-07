@@ -117,16 +117,19 @@ private struct CalendarVisibilityChecklist: View {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
-        guard let chord = KeyChord(event: event), chord.modifiers.isEmpty else { return false }
-        if chord.key == "escape" {
+        guard model.isCalendarsPopoverOpen,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let key = event.charactersIgnoringModifiers == " " ? "space" : KeyChord(event: event)?.key
+        else { return false }
+        if key == "escape" {
             model.isCalendarsPopoverOpen = false
             return true
         }
-        guard ["up", "down", "space", "return"].contains(chord.key) else { return false }
+        guard ["up", "down", "space", "return"].contains(key) else { return false }
         let ids = CalendarVisibilitySearch.ranked(sections.flatMap(\.calendars), query: query).map(\.id)
         let current = CalendarVisibilitySearch.highlightedID(in: ids, keeping: highlight)
-        if chord.key == "up" || chord.key == "down" {
-            highlight = CalendarVisibilitySearch.moveHighlight(in: ids, from: current, down: chord.key == "down")
+        if key == "up" || key == "down" {
+            highlight = CalendarVisibilitySearch.moveHighlight(in: ids, from: current, down: key == "down")
         } else if !event.isARepeat, let id = current {
             model.toggleCalendarVisibility(id: id)
         }

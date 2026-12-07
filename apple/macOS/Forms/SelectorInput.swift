@@ -57,7 +57,7 @@ struct SelectorInput: NSViewRepresentable {
         context.coordinator.isUpdating = true
         defer { context.coordinator.isUpdating = false }
         field.placeholderString = placeholder
-        if field.stringValue != text {
+        if field.stringValue != text, onKeyDown == nil || field.currentEditor() == nil {
             field.stringValue = text
         }
         if let caretRevision, caretRevision != context.coordinator.appliedCaretRevision {
@@ -69,9 +69,10 @@ struct SelectorInput: NSViewRepresentable {
     }
 
     static func isEditing(in window: NSWindow) -> Bool {
-        SelectorWindowHost.counts[ObjectIdentifier(window), default: 0] > 0
-            || (((window.firstResponder as? NSTextView)?.delegate as? AnyObject) as? SelectorTextField)
-                .map { !$0.isPaletteInput } == true
+        if SelectorWindowHost.counts[ObjectIdentifier(window), default: 0] > 0 { return true }
+        let field = window.firstResponder as? SelectorTextField
+            ?? (window.firstResponder as? NSTextView)?.delegate as? SelectorTextField
+        return field?.isPaletteInput == false
     }
 
     @MainActor
@@ -84,7 +85,8 @@ struct SelectorInput: NSViewRepresentable {
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
-            parent.text = field.stringValue
+            let editor = parent.onKeyDown != nil ? field.currentEditor() as? NSTextView : nil
+            parent.text = editor?.string ?? field.stringValue
             if !isUpdating { reportSelection(field) }
             scheduleSelectionReport(field)
         }
@@ -233,9 +235,13 @@ final class SelectorTextField: NSTextField {
         if window != nil, onKeyDown != nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 let handled = MainActor.assumeIsolated {
-                    guard let self, let window = self.window, event.window === window,
-                          let editor = self.currentEditor() as? NSTextView, window.firstResponder === editor,
-                          !editor.hasMarkedText() else { return false }
+                    guard let self, let window = self.window,
+                          window.isKeyWindow || event.window === window || event.window === window.parent else { return false }
+                    if let editor = window.firstResponder as? NSTextView {
+                        guard (editor.delegate as? SelectorTextField) === self, !editor.hasMarkedText() else { return false }
+                    } else {
+                        guard window.firstResponder === self else { return false }
+                    }
                     return self.onKeyDown?(event) ?? false
                 }
                 return handled ? nil : event
@@ -245,6 +251,9 @@ final class SelectorTextField: NSTextField {
         Task { @MainActor [weak self] in
             guard let self, let window else { return }
             window.makeFirstResponder(self)
+            if self.onKeyDown != nil, self.currentEditor() == nil {
+                self.selectText(nil)
+            }
             if self.isPaletteInput, let editor = self.currentEditor() as? NSTextView {
                 editor.setSelectedRange(NSRange(location: (self.stringValue as NSString).length, length: 0))
             }

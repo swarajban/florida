@@ -105,10 +105,14 @@ final class CalendarVisibilityTests: XCTestCase {
         XCTAssertEqual((birthdays.value as? NSNumber)?.intValue, 0)
 
         app.typeText("brth")
+        XCTAssertEqual(search.value as? String, "brth")
         XCTAssertTrue(ooo.waitForNonExistence(timeout: 5))
         app.typeKey(.space, modifierFlags: [])
         let checked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 1"), object: birthdays)
-        XCTAssertEqual(XCTWaiter.wait(for: [checked], timeout: 5), .completed)
+        let result = XCTWaiter.wait(for: [checked], timeout: 5)
+        if result != .completed { attachScreenshot(named: "keyboard-calendar-space-failure") }
+        XCTAssertEqual(result, .completed,
+                       "Filter: \(search.value ?? "missing") at \(search.frame); Birthdays: \(birthdays.value ?? "missing") at \(birthdays.frame)")
         XCTAssertEqual(search.value as? String, "brth")
         attachScreenshot(named: "keyboard-calendar-filter")
         app.typeKey(.escape, modifierFlags: [])
