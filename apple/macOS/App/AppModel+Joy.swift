@@ -84,7 +84,7 @@ extension AppModel {
             return "\(Self.shortTitle(task.title)) · \(left(placement.endAt))"
         }
         if let event = todayAgenda?.events.first(where: { event in
-            guard !event.allDay, let start = event.startAt, let end = event.endAt else { return false }
+            guard !event.isDeclined, !event.allDay, let start = event.startAt, let end = event.endAt else { return false }
             return start <= now && now < end
         }), let end = event.endAt {
             return "\(Self.shortTitle(event.summary ?? "(No title)")) · \(left(end))"
