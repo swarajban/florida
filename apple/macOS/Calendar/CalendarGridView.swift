@@ -50,7 +50,10 @@ struct CalendarGridView: View {
                                 grid: Self.grid, gutterWidth: Self.gutterWidth)
                         }
                         .accessibilityChildren {
-                            blockAccessibility(frames: frames)
+                            ZStack(alignment: .topLeading) {
+                                blockAccessibility(frames: frames)
+                            }
+                            .frame(width: frames.size.width, height: frames.size.height, alignment: .topLeading)
                         }
                         if model.availabilityShare != nil {
                             AvailabilityGridOverlay()
