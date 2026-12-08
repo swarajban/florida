@@ -10,6 +10,7 @@ extension AppDatabase {
 
         let fields: [EventEdit.Field]
         let members: [Member]
+        var rollbackBaseline: [CalendarEvent]? = nil
         public var eventID: String { members[0].before.id }
     }
 
@@ -58,7 +59,7 @@ extension AppDatabase {
                 try Self.restoreSeriesEdit(db, id: anchor.id)
                 return true
             }
-            let undo = SeriesEditMutation(fields: mutation.fields, members: reversed)
+            let undo = SeriesEditMutation(fields: mutation.fields, members: reversed, rollbackBaseline: pending?.members.map(\.before))
             let guests = mutation.fields.contains(.attendees)
                 ? EventEdit.guestWrites(undo.members[0].after).sorted { $0.email < $1.email } : nil
             try Self.queueSeriesEdit(undo, guests: guests, in: db, now: now)
@@ -93,9 +94,7 @@ extension AppDatabase {
             updated.updatedAt = now
             try updated.update(db)
         }
-        let key = "series-edit:\(mutation.eventID)"
-        let value = String(decoding: try JSONCoding.encoder.encode(mutation), as: UTF8.self)
-        try db.execute(sql: "INSERT OR REPLACE INTO syncState (key, value) VALUES (?, ?)", arguments: [key, value])
+        try storeSeriesEdit(db, mutation: mutation)
         try Self.enqueue(db, entity: .event, id: mutation.eventID, op: .put, body: try JSONCoding.encoder.encode(write), now: now)
     }
 
@@ -105,39 +104,61 @@ extension AppDatabase {
         return try JSONCoding.decoder.decode(SeriesEditMutation.self, from: Data(value.utf8))
     }
 
+    private static func storeSeriesEdit(_ db: Database, mutation: SeriesEditMutation) throws {
+        let value = String(decoding: try JSONCoding.encoder.encode(mutation), as: UTF8.self)
+        try db.execute(sql: "INSERT OR REPLACE INTO syncState (key, value) VALUES (?, ?)", arguments: ["series-edit:\(mutation.eventID)", value])
+    }
+
     static func requireNoQueuedSeriesEdit(_ db: Database, event: CalendarEvent) throws {
         guard let series = event.recurringEventId else { return }
         let busy = try Bool.fetchOne(db, sql: """
             SELECT EXISTS (
                 SELECT 1 FROM pendingWrite p JOIN event e ON e.id = p.entityId
-                WHERE p.entity = 'event' AND e.calendarId = ? AND e.recurringEventId = ?
-                  AND EXISTS (SELECT 1 FROM syncState s WHERE s.key = 'series-edit:' || e.id)
+                WHERE p.entity = 'event' AND p.op = 'put' AND e.calendarId = ? AND e.recurringEventId = ?
+                  AND json_extract(CAST(p.body AS TEXT), '$.scope') = 'series'
+                  AND (e.id != ? OR json_type(CAST(p.body AS TEXT), '$.seriesFields') = 'array')
             )
-            """, arguments: [event.calendarId, series])
+            """, arguments: [event.calendarId, series, event.id])
         if busy == true { throw WriteError.seriesEditPending }
     }
 
-    static func queuedSeriesEditMemberIDs(_ db: Database) throws -> Set<String> {
+    static func eventsDeferredBySeriesEdits(_ db: Database, incoming: [CalendarEvent]) throws -> Set<String> {
+        guard !incoming.isEmpty else { return [] }
         let snapshots = try String.fetchAll(db, sql: "SELECT value FROM syncState WHERE key GLOB 'series-edit:*'")
-        return Set(try snapshots.flatMap { value in
-            try JSONCoding.decoder.decode(SeriesEditMutation.self, from: Data(value.utf8)).members.map { $0.before.id }
-        })
+        let edits = try snapshots.map { try JSONCoding.decoder.decode(SeriesEditMutation.self, from: Data($0.utf8)) }
+        let held = Set(edits.flatMap { $0.members.map { $0.before.id } })
+        let anchors = edits.map { $0.members[0].before }
+        return Set(incoming.filter { event in
+            held.contains(event.id) || anchors.contains {
+                $0.calendarId == event.calendarId && $0.recurringEventId == event.recurringEventId
+            }
+        }.map(\.id))
     }
 
     static func restoreSeriesEdit(_ db: Database, id: String) throws {
         guard let mutation = try queuedSeriesEdit(db, id: id) else { return }
+        let baseline = Dictionary(uniqueKeysWithValues: (mutation.rollbackBaseline ?? []).map { ($0.id, $0) })
         for snapshot in mutation.members {
             guard let live = try CalendarEvent.fetchOne(db, id: snapshot.after.id), live.deletedAt == nil,
                   live.status != "cancelled", EventEdit.matches(live, snapshot.after, fields: mutation.fields),
                   try PendingWrite.filter(Column("entity") == "event" && Column("entityId") == live.id).fetchCount(db) == 0
             else { continue }
-            try EventEdit.copy(fields: mutation.fields, from: snapshot.before, to: live).update(db)
+            try EventEdit.copy(fields: mutation.fields, from: baseline[live.id] ?? snapshot.before, to: live).update(db)
         }
         try clearSeriesEdit(db, id: id)
     }
 
     static func clearSeriesEdit(_ db: Database, id: String) throws {
         try db.execute(sql: "DELETE FROM syncState WHERE key IN (?, ?)", arguments: ["series-edit:\(id)", "series-edit-attempted:\(id)"])
+    }
+
+    static func rebaseSeriesEdit(_ db: Database, acknowledged: PendingWrite) throws {
+        guard let body = acknowledged.body,
+              (try? JSONCoding.decoder.decode(EventWrite.self, from: body))?.seriesFields != nil,
+              var mutation = try queuedSeriesEdit(db, id: acknowledged.entityId), mutation.rollbackBaseline != nil
+        else { return }
+        mutation.rollbackBaseline = nil
+        try storeSeriesEdit(db, mutation: mutation)
     }
 
     private static func seriesEditAttempted(_ db: Database, id: String) throws -> Bool {

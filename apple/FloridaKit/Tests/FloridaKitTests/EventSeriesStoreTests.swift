@@ -44,20 +44,28 @@ struct EventSeriesStoreTests {
         #expect(try !db.undoEventSeriesEdit(mutation))
     }
 
-    @Test func undoWhilePushIsInFlightQueuesInverse() throws {
+    @Test(arguments: [false, true])
+    func undoWhilePushIsInFlightQueuesInverseAndUsesAcknowledgedRollback(_ accepted: Bool) throws {
         let db = try AppDatabase.inMemory()
         let (first, peer) = try seed(db)
         var draft = first
         draft.summary = "New name"
         let mutation = try db.editEventSeries(EventEdit(original: first, draft: draft), original: first, calendar: utc)
         let sending = try #require(try db.pendingWrites().first?.seq)
-        #expect(try db.nextEventWriteForPush(seq: sending) != nil)
+        let sent = try #require(try db.nextEventWriteForPush(seq: sending))
         #expect(try db.undoEventSeriesEdit(mutation))
         #expect(try db.event(id: peer.id)?.summary == peer.summary)
         let pending = try #require(try db.pendingWrites().first)
         let write = try JSONCoding.decoder.decode(EventWrite.self, from: try #require(pending.body))
         #expect(write.summary == first.summary && write.scope == .series && write.seriesFields == [.summary])
         #expect(pending.seq != sending)
+        if accepted {
+            try db.completePendingWrite(sent, record: draft)
+        } else {
+            try db.resolveDroppedWrite(sent, serverCopy: .live(first))
+        }
+        try db.resolveDroppedWrite(pending, serverCopy: .live(accepted ? draft : first))
+        #expect(try db.event(id: peer.id)?.summary == (accepted ? draft.summary : peer.summary))
     }
 
     @Test func undoStillWorksWhenGoogleRenamesMovedPeers() throws {
@@ -73,10 +81,30 @@ struct EventSeriesStoreTests {
         renamedPeer.googleId = "renamed-peer"
         var deadPeer = peer
         deadPeer.deletedAt = Date()
+        try db.apply(SyncResponse(cursor: "renamed", events: [deadPeer, renamedPeer]))
+        #expect(try db.cursor() == "seed")
+        #expect(try db.event(id: renamedPeer.id) == nil)
         try db.completePendingWrite(pending, record: draft)
         try db.apply(SyncResponse(cursor: "renamed", events: [deadPeer, renamedPeer]))
+        #expect(try db.cursor() == "renamed")
+        #expect(try db.event(id: peer.id) == nil)
         #expect(try db.undoEventSeriesEdit(mutation))
         #expect(try db.event(id: renamedPeer.id)?.startAt == peer.startAt)
+    }
+
+    @Test func legacySeriesMoveCannotLeakOptimisticTimesIntoAPeerWrite() throws {
+        let db = try AppDatabase.inMemory()
+        let (first, peer) = try seed(db)
+        let start = try #require(first.startAt).addingTimeInterval(900)
+        let end = try #require(first.endAt).addingTimeInterval(900)
+        try db.moveEventSeries(instanceId: first.id, start: start, end: end)
+        let live = try #require(try db.event(id: peer.id))
+        var draft = live
+        draft.summary = "Occurrence only"
+        #expect(throws: AppDatabase.WriteError.seriesEditPending) {
+            try db.saveEvent(draft, original: live)
+        }
+        #expect(try db.pendingWrites().map(\.entityId) == [first.id])
     }
 
     private var utc: Calendar {

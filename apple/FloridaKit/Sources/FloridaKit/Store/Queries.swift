@@ -900,7 +900,7 @@ extension AppDatabase {
                     try item.save(db)
                 }
             }
-            let editingSeriesMembers = try Self.queuedSeriesEditMemberIDs(db)
+            let editingSeriesMembers = try Self.eventsDeferredBySeriesEdits(db, incoming: response.events)
             for event in response.events where !pending.contains(.init(entity: .event, id: event.id)) && !editingSeriesMembers.contains(event.id) {
                 if event.deletedAt != nil {
                     try CalendarEvent.deleteOne(db, id: event.id)
@@ -945,9 +945,11 @@ extension AppDatabase {
                 try calendar.insert(db)
             }
 
-            try db.execute(
-                sql: "INSERT OR REPLACE INTO syncState (key, value) VALUES ('cursor', ?)",
-                arguments: [response.cursor])
+            if editingSeriesMembers.isEmpty {
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO syncState (key, value) VALUES ('cursor', ?)",
+                    arguments: [response.cursor])
+            }
         }
     }
 
@@ -1228,6 +1230,7 @@ extension AppDatabase {
             }
             if superseded, write.entity == .event, let accepted = record as? CalendarEvent {
                 try Self.rebaseSeriesMove(db, acknowledged: write, accepted: accepted)
+                try Self.rebaseSeriesEdit(db, acknowledged: write)
             }
             if write.entity == .task {
                 try db.execute(sql: "DELETE FROM syncState WHERE key = ?", arguments: ["task-needs-put:\(write.entityId)"])

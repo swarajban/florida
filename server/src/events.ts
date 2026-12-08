@@ -109,7 +109,7 @@ export async function upsertEvent(
   const body = eventBody.parse(input)
   const [current] = await db.select().from(events).where(eq(events.id, id)).limit(1)
   if (current === undefined) {
-    if (body.seriesFields !== undefined) throw notFound(`event ${id}`)
+    if (body.scope === 'series' || body.seriesFields !== undefined) throw notFound(`event ${id}`)
     return createEvent(db, sync, id, body, now)
   }
   if (current.deletedAt !== null) throw notFound(`event ${id}`)
