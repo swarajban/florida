@@ -14,7 +14,7 @@ struct EventNotificationNote: View {
 
 extension View {
     func eventSaveScope(
-        isPresented: Binding<Bool>, restriction: String?, notification: String?,
+        isPresented: Binding<Bool>, event: CalendarEvent, restriction: String?, notification: String?,
         save: @escaping (EventWrite.Scope) -> Void
     ) -> some View {
         confirmationDialog("Update repeating event?", isPresented: isPresented, titleVisibility: .visible) {
@@ -24,7 +24,9 @@ extension View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text([restriction ?? "Apply your changes to this event or the whole series.", notification]
+            let seriesNote = restriction == nil ? EventEdit.seriesNotification(for: event) : nil
+            let instanceNote = seriesNote == nil ? notification : notification.map { "This Event: \($0)" }
+            Text([restriction ?? "Apply your changes to this event or the whole series.", instanceNote, seriesNote]
                 .compactMap { $0 }.joined(separator: "\n\n"))
         }
     }

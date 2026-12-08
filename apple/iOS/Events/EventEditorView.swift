@@ -142,7 +142,7 @@ struct EventEditorView: View {
             .onAppear {
                 titleFocused = isNew && (draft.summary ?? "").isEmpty
             }
-            .eventSaveScope(isPresented: $choosingScope, restriction: edit.seriesRestriction(from: original, calendar: calendar),
+            .eventSaveScope(isPresented: $choosingScope, event: original, restriction: edit.seriesRestriction(from: original, calendar: calendar),
                             notification: notification, save: save)
         }
         .presentationDetents([.large])

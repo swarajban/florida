@@ -110,7 +110,7 @@ struct EventEditorSheet: View {
             .padding()
         }
         .frame(width: 520, height: 520)
-        .eventSaveScope(isPresented: $choosingScope, restriction: edit.seriesRestriction(from: original, calendar: calendar),
+        .eventSaveScope(isPresented: $choosingScope, event: original, restriction: edit.seriesRestriction(from: original, calendar: calendar),
                         notification: notification, save: save)
         .environment(\.calendar, calendar)
         .environment(\.timeZone, calendar.timeZone)
@@ -281,8 +281,8 @@ struct EventEditorSheet: View {
         model.eventEditor = nil
         if isNew {
             model.selectDay(shownStart)
-            model.select(.event(event.id), in: .calendar)
-            model.showGhost("Added to \(model.calendarsById[event.calendarId]?.summary ?? "calendar")")
+            model.select(.event(edit.draft.id), in: .calendar)
+            model.showGhost("Added to \(model.calendarsById[edit.draft.calendarId]?.summary ?? "calendar")")
         }
     }
 

@@ -33,6 +33,11 @@ def computed(text, name):
 
 def event_editor(path, name):
     text = source(path)
+    if 'private var edit: EventEdit' in text:
+        return ('struct ' + name + ' {\n    var draft: CalendarEvent\n    var original: CalendarEvent\n'
+                + '    var isNew = false\n    var guests = EventGuestEntry()\n'
+                + '    func prepared() -> CalendarEvent { edit.draft }\n'
+                + computed(text, 'edit') + '\n}\n')
     start = text.index('        var event = draft', text.index('    private func save()'))
     preparation = text[start:text.index('        guard model.save(event:', start)]
     return ('struct ' + name + ' {\n    var draft: CalendarEvent\n    var original: CalendarEvent\n'
@@ -119,6 +124,8 @@ struct DiagnosticsRecorder {
 extension Priority { var displayName: String { rawValue } }
 final class AppDatabase {
     __EVENT_SERIES_MEMBER__
+    struct SeriesEditMutation: Equatable { let eventID: String }
+    func undoEventSeriesEdit(_ mutation: SeriesEditMutation) throws -> Bool { false }
     struct EventMutation {
         let from: DateInterval
         let to: DateInterval

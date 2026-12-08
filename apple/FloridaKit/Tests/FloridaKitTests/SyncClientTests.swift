@@ -481,6 +481,20 @@ import Testing
 
     // MARK: Events
 
+    @Test func seriesEditsNeverFallBackToAnOccurrencePutOnAnOldServer() async throws {
+        let db = try AppDatabase.inMemory()
+        var event = Fixtures.event(id: "e1", start: "2026-11-09T17:00:00Z", end: "2026-11-09T17:30:00Z", responseStatus: nil)
+        event.recurringEventId = "s"
+        try db.apply(SyncResponse(cursor: "c0", events: [event]))
+        var draft = event
+        draft.summary = "Series title"
+        _ = try db.editEventSeries(EventEdit(original: event, draft: draft), original: event, calendar: Fixtures.utc)
+        let transport = FakeTransport([.json(status: 404, body: Data("404 Not Found".utf8))])
+        #expect(try await client(db, transport).push() == 0)
+        #expect(transport.requests.map { "\($0.method) \($0.path)" } == ["PUT /api/event-series/e1"])
+        #expect(try db.pendingWrites().count == 1)
+    }
+
     @Test func pushSendsAnEventPutAndStoresTheServersCopy() async throws {
         let db = try AppDatabase.inMemory()
         try db.apply(SyncResponse(cursor: "c0", calendars: [Fixtures.calendar()]))

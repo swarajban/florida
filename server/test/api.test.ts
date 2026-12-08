@@ -1402,8 +1402,9 @@ describe('calendar event writes', () => {
         attendees: [existing, { email: 'new@example.com' }],
         seriesFields: ['summary', 'description', 'attendees'],
       }
-      const send = () => api('/api/events/ev-edit-a', { method: 'PUT', json: body })
+      const send = () => api('/api/event-series/ev-edit-a', { method: 'PUT', json: body })
       const sent = fake.eventWrites.length
+      expect((await api('/api/event-series/unknown-occurrence', { method: 'PUT', json: body })).status).toBe(404)
       expect((await send()).status).toBe(200)
       expect(fake.eventWrites.slice(sent)).toEqual([{
         method: 'patch', calendarId: 'ev@example.com', googleId: series,

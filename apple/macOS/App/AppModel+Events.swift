@@ -322,6 +322,9 @@ extension AppModel {
             text = "\(title) moves to \(when)."
         }
         if let note = request.notification {
+            text += request.canMoveSeries ? "\n\nThis Event: \(note)" : "\n\n\(note)"
+        }
+        if request.canMoveSeries, let note = EventEdit.seriesNotification(for: request.event) {
             text += "\n\n\(note)"
         }
         return text

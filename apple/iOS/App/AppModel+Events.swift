@@ -66,6 +66,10 @@ extension AppModel {
     func reschedule(_ event: CalendarEvent, start: Date, end: Date, series: Bool = false) -> Bool {
         guard requireEditable(event) else { return false }
         let previous = storedVersion(of: event)
+        guard previous.startAt == event.startAt, previous.endAt == event.endAt, previous.deletedAt == nil else {
+            showToast(Toast(message: "That event changed while it was dragged.", systemImage: "exclamationmark.triangle.fill", style: .error))
+            return false
+        }
         var moved = previous
         moved.startAt = start
         moved.endAt = end

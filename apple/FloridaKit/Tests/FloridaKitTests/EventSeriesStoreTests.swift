@@ -60,6 +60,25 @@ struct EventSeriesStoreTests {
         #expect(pending.seq != sending)
     }
 
+    @Test func undoStillWorksWhenGoogleRenamesMovedPeers() throws {
+        let db = try AppDatabase.inMemory()
+        let (first, peer) = try seed(db)
+        var draft = first
+        draft.startAt = first.startAt?.addingTimeInterval(900)
+        draft.endAt = first.endAt?.addingTimeInterval(900)
+        let mutation = try db.editEventSeries(EventEdit(original: first, draft: draft), original: first, calendar: utc)
+        let pending = try #require(try db.pendingWrites().first)
+        var renamedPeer = try #require(try db.event(id: peer.id))
+        renamedPeer.id = "renamed-peer"
+        renamedPeer.googleId = "renamed-peer"
+        var deadPeer = peer
+        deadPeer.deletedAt = Date()
+        try db.completePendingWrite(pending, record: draft)
+        try db.apply(SyncResponse(cursor: "renamed", events: [deadPeer, renamedPeer]))
+        #expect(try db.undoEventSeriesEdit(mutation))
+        #expect(try db.event(id: renamedPeer.id)?.startAt == peer.startAt)
+    }
+
     private var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt

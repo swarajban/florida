@@ -29,6 +29,11 @@ struct EventEditTests {
         var invited = original
         invited.organizer?.isSelf = false
         #expect(guests.notification(for: invited) == nil)
+        #expect(EventEdit.seriesNotification(for: invited) == nil)
+        var noGuests = original
+        noGuests.attendees = []
+        #expect(EventEdit.notification(for: noGuests, action: .moving) == nil)
+        #expect(EventEdit.seriesNotification(for: noGuests) == "All Events sends updates to any guests on the series.")
         edited = invited
         edited.responseStatus = "accepted"
         #expect(EventEdit(original: invited, draft: edited).notification(for: invited) == EventEdit.rsvpNotice)

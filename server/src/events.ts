@@ -108,7 +108,10 @@ export async function upsertEvent(
 ): Promise<EventRow> {
   const body = eventBody.parse(input)
   const [current] = await db.select().from(events).where(eq(events.id, id)).limit(1)
-  if (current === undefined) return createEvent(db, sync, id, body, now)
+  if (current === undefined) {
+    if (body.seriesFields !== undefined) throw notFound(`event ${id}`)
+    return createEvent(db, sync, id, body, now)
+  }
   if (current.deletedAt !== null) throw notFound(`event ${id}`)
   // A queued create can be edited while its first push is in flight. Once it exists, keep the
   // recurrence creation-only and apply ordinary field changes to its first occurrence.

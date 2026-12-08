@@ -39,11 +39,18 @@ extension AppDatabase {
             guard let anchor = try CalendarEvent.fetchOne(db, id: mutation.eventID),
                   anchor.recurringEventId == mutation.members[0].after.recurringEventId,
                   anchor.calendarId == mutation.members[0].after.calendarId,
-                  let members = try Self.seriesEditMembers(anchor, in: db), members.count == mutation.members.count,
-                  zip(members, mutation.members).allSatisfy({ live, snapshot in
-                      live.id == snapshot.after.id && EventEdit.matches(live, snapshot.after, fields: mutation.fields)
-                  })
+                  let members = try Self.seriesEditMembers(anchor, in: db), members.count == mutation.members.count
             else { return false }
+            var remaining = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0) })
+            var reversed: [SeriesEditMutation.Member] = []
+            for snapshot in mutation.members {
+                let renamed = mutation.fields.contains(.timing) && remaining[snapshot.after.id] == nil
+                    ? remaining.values.filter { EventEdit.matches($0, snapshot.after, fields: [.timing]) } : []
+                let id = renamed.count == 1 ? renamed[0].id : snapshot.after.id
+                guard let live = remaining.removeValue(forKey: id),
+                      EventEdit.matches(live, snapshot.after, fields: mutation.fields) else { return false }
+                reversed.append(.init(before: live, after: EventEdit.copy(fields: mutation.fields, from: snapshot.before, to: live)))
+            }
             let pending = try Self.queuedSeriesEdit(db, id: anchor.id)
             try Self.requireNoPendingEventWrites(members.filter { pending == nil || $0.id != anchor.id }, in: db)
             if pending?.fields == mutation.fields, try !Self.seriesEditAttempted(db, id: anchor.id) {
@@ -51,9 +58,7 @@ extension AppDatabase {
                 try Self.restoreSeriesEdit(db, id: anchor.id)
                 return true
             }
-            let undo = SeriesEditMutation(fields: mutation.fields, members: zip(members, mutation.members).map { live, snapshot in
-                .init(before: live, after: EventEdit.copy(fields: mutation.fields, from: snapshot.before, to: live))
-            })
+            let undo = SeriesEditMutation(fields: mutation.fields, members: reversed)
             let guests = mutation.fields.contains(.attendees)
                 ? EventEdit.guestWrites(undo.members[0].after).sorted { $0.email < $1.email } : nil
             try Self.queueSeriesEdit(undo, guests: guests, in: db, now: now)

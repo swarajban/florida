@@ -87,7 +87,9 @@ struct DayGridView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { drop in
-            Text([drop.restriction, drop.notification].compactMap { $0 }.joined(separator: "\n\n"))
+            let seriesNote = drop.repeats && drop.restriction == nil ? EventEdit.seriesNotification(for: drop.event) : nil
+            let instanceNote = seriesNote == nil ? drop.notification : drop.notification.map { "This Event: \($0)" }
+            Text([drop.repeats ? drop.restriction : nil, instanceNote, seriesNote].compactMap { $0 }.joined(separator: "\n\n"))
         }
         .onAppear {
             carouselStart = days.first

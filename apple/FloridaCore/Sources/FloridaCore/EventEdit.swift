@@ -63,6 +63,10 @@ public struct EventEdit: Sendable {
         isOrganizer(event) ? nil : rsvpNotice
     }
 
+    public static func seriesNotification(for event: CalendarEvent) -> String? {
+        isOrganizer(event) ? "All Events sends updates to any guests on the series." : nil
+    }
+
     private static func isOrganizer(_ event: CalendarEvent) -> Bool {
         event.organizer?.isSelf ?? (event.attendees ?? []).contains { $0.organizer && $0.isSelf }
     }
