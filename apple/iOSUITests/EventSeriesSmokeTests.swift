@@ -21,11 +21,12 @@ final class EventSeriesSmokeTests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Review".count) + "Revised series")
         let note = app.staticTexts["Saving sends updates to 1 guest."]
         XCTAssertTrue(note.waitForExistence(timeout: 4))
+        let noteFrame = note.frame
         app.navigationBars.buttons["Save"].tap()
         let all = app.buttons["All Events"]
         let hasOptions = all.waitForExistence(timeout: 5) && app.buttons["This Event"].exists
         capture(app, "iphone-series-scope")
-        print("iPhone series scope: all exists=\(all.exists), frame=\(all.frame); note frame=\(note.frame)")
+        print("iPhone series scope: all exists=\(all.exists), frame=\(all.exists ? all.frame : .zero); note frame=\(noteFrame)")
         XCTAssertTrue(hasOptions)
         all.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))

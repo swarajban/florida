@@ -23,11 +23,13 @@ final class EventSeriesSmokeTests: XCTestCase {
         field.typeText("Revised series")
         let note = app.staticTexts["Saving sends updates to 1 guest."]
         XCTAssertTrue(note.waitForExistence(timeout: 4))
+        let noteFrame = note.frame
         app.sheets.buttons["Save"].click()
-        let all = app.buttons["All Events"]
-        let hasOptions = all.waitForExistence(timeout: 5) && app.buttons["This Event"].exists
+        let window = app.windows.firstMatch
+        let all = window.buttons["All Events"]
+        let hasOptions = all.waitForExistence(timeout: 5) && window.buttons["This Event"].exists
         capture(app, "mac-series-scope")
-        print("Mac series scope: all exists=\(all.exists), frame=\(all.frame); note frame=\(note.frame)")
+        print("Mac series scope: all exists=\(all.exists), frame=\(all.exists ? all.frame : .zero); note frame=\(noteFrame)")
         XCTAssertTrue(hasOptions)
         all.click()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
