@@ -132,7 +132,9 @@ public actor SyncClient {
                         continue
                     }
                 }
-                guard let seq = entry.seq, let write = try database.pendingWrite(seq: seq) else { continue }
+                guard let seq = entry.seq,
+                      let write = try (entry.entity == .event
+                        ? database.nextEventWriteForPush(seq: seq) : database.pendingWrite(seq: seq)) else { continue }
                 if let project = write.namedProjectId, projectsLeftQueued.contains(project) {
                     continue
                 }
@@ -285,6 +287,10 @@ public actor SyncClient {
         let collection = collection(for: write.entity)
         switch write.op {
         case .put:
+            if write.entity == .event, let body = write.body,
+               (try? JSONCoding.decoder.decode(EventWrite.self, from: body))?.seriesFields != nil {
+                return api.makeRequest(method: "PUT", path: "api/event-series", id: write.entityId, body: body)
+            }
             return api.makeRequest(method: "PUT", path: collection, id: write.entityId, body: write.body)
         case .patch:
             return api.makeRequest(method: "PATCH", path: collection, id: write.entityId, body: write.body)

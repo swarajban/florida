@@ -26,7 +26,7 @@ struct EventMoveRequest: Identifiable, Equatable {
     let canMoveSeries: Bool
 
     var repeats: Bool { event.recurringEventId != nil }
-    var hasGuests: Bool { event.attendees?.contains(where: { !$0.isSelf }) == true }
+    var notification: String? { EventEdit.notification(for: event, action: .moving) }
 }
 
 extension AppModel {
@@ -223,6 +223,20 @@ extension AppModel {
         return true
     }
 
+    func saveSeries(_ edit: EventEdit, original: CalendarEvent) -> Bool {
+        guard requireEditable(original), let database else { return false }
+        do {
+            let mutation = try database.editEventSeries(edit, original: original, calendar: calendar)
+            scheduleSync()
+            pushUndo(UndoEntry(label: "Series changes", restores: [.editEventSeries(mutation)], at: Date()))
+            showGhost("Updated all events · z to undo", for: .seconds(3))
+            return true
+        } catch {
+            statusMessage = "Could not save: \(error.localizedDescription)"
+            return false
+        }
+    }
+
     func setBlocksDay(_ event: CalendarEvent, blocksDay: Bool?) {
         let current = storedVersion(of: event)
         guard current.allDay, current.blocksDay != blocksDay, let database else { return }
@@ -282,7 +296,7 @@ extension AppModel {
         let sameDay = stored.startAt.map { calendar.isDate($0, inSameDayAs: drag.start) } ?? false
         let request = EventMoveRequest(
             event: stored, start: drag.start, canMoveSeries: stored.recurringEventId != nil && sameDay)
-        if request.repeats || request.hasGuests {
+        if request.repeats || request.notification != nil {
             eventMove = request
         } else {
             move(event: stored, toStart: drag.start)
@@ -307,8 +321,11 @@ extension AppModel {
         } else {
             text = "\(title) moves to \(when)."
         }
-        if request.hasGuests {
-            text += " Google emails its guests the new time."
+        if let note = request.notification {
+            text += request.canMoveSeries ? "\n\nThis Event: \(note)" : "\n\n\(note)"
+        }
+        if request.canMoveSeries, let note = EventEdit.seriesNotification(for: request.event) {
+            text += "\n\n\(note)"
         }
         return text
     }

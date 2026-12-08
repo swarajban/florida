@@ -322,6 +322,20 @@ enum DemoData {
                 "<a href=\"https://example.com/interaction-resource/\($0)\">Resource \($0)</a>"
             }.joined(separator: "<br>")
         }
+        if UserDefaults.standard.bool(forKey: "uiEventSeriesFixture") {
+            var first = event("demo-event-design", work, "Review", at(0, 9), at(0, 9, 30))
+            first.recurringEventId = "demo-design-series"
+            first.organizer = EventOrganizer(email: "demo@sempre-health.com", isSelf: true)
+            first.attendees = [EventAttendee(email: "guest@example.com", displayName: "Alex", responseStatus: "accepted")]
+            var second = first
+            second.id = "demo-event-series-peer"
+            second.googleId = second.id
+            second.startAt = at(0, 10)
+            second.endAt = at(0, 10, 30)
+            response.events = [first, second]
+            response.placements = []
+            response.routineOccurrences = []
+        }
         if UserDefaults.standard.bool(forKey: "uiOverlappingStaysDemo") {
             response.events = [
                 event("demo-stay-marshall", personal, "Stay at Marshall", utcDay(-2), utcDay(2), allDay: true,

@@ -57,6 +57,7 @@ struct EventRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows the event")
+                    .accessibilityIdentifier("agenda-event-\(event.id)")
                     .accessibilityValue(event.isDeclined ? "Declined, \(style.accessibilityDescription)" : style.accessibilityDescription)
                     if let place {
                         EventLocationMenu(location: place, eventID: event.id)

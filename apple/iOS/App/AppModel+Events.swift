@@ -4,7 +4,6 @@ import Foundation
 // Google events, local-first like tasks: an RSVP, an edit, a new event or a delete lands in the
 // store at once (observation refreshes the agenda) and the sync client pushes it. Writes are
 // refused here, with a toast, for calendars the user cannot write to; nothing waits on Google.
-// No Undo: `Toast.undo` carries a `TaskUndo`, which knows only task fields.
 
 extension AppModel {
     /// The event's calendar is one we can write to (accessRole owner or writer).
@@ -45,6 +44,17 @@ extension AppModel {
         return write { try $0.saveEvent(event, original: original, recurrence: recurrence, attendees: attendees) }
     }
 
+    func saveSeries(_ edit: EventEdit, original: CalendarEvent) -> Bool {
+        guard requireEditable(original) else { return false }
+        var mutation: AppDatabase.SeriesEditMutation?
+        guard write({ mutation = try $0.editEventSeries(edit, original: original, calendar: calendar) }), let mutation else {
+            return false
+        }
+        refreshGridAfterEventMove(from: original, to: edit.draft)
+        showToast(Toast(message: "Updated all events", systemImage: "checkmark.circle", style: .info, seriesUndo: mutation))
+        return true
+    }
+
     func setBlocksDay(_ event: CalendarEvent, blocksDay: Bool?) {
         let current = storedVersion(of: event)
         guard current.allDay else { return }
@@ -53,12 +63,19 @@ extension AppModel {
 
     /// Moves the event to `start`–`end` (stored instants: UTC midnights for an all-day event) and
     /// says where it went: "Moved to 3:00 PM", or with the day when that changed too.
-    func reschedule(_ event: CalendarEvent, start: Date, end: Date) -> Bool {
+    func reschedule(_ event: CalendarEvent, start: Date, end: Date, series: Bool = false) -> Bool {
         guard requireEditable(event) else { return false }
         let previous = storedVersion(of: event)
+        guard previous.startAt == event.startAt, previous.endAt == event.endAt, previous.deletedAt == nil else {
+            showToast(Toast(message: "That event changed while it was dragged.", systemImage: "exclamationmark.triangle.fill", style: .error))
+            return false
+        }
         var moved = previous
         moved.startAt = start
         moved.endAt = end
+        if series {
+            return saveSeries(EventEdit(original: previous, draft: moved), original: previous)
+        }
         guard write({ try $0.saveEvent(moved, original: previous) }) else { return false }
         refreshGridAfterEventMove(from: previous, to: moved)
         showToast(Toast(message: "Moved to \(movedToText(moved, from: previous))", systemImage: "arrow.left.arrow.right", style: .info))

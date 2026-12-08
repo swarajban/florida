@@ -6,6 +6,7 @@ extension AppDatabase {
         try writer.write { db in
             guard var event = try CalendarEvent.fetchOne(db, key: id),
                   event.deletedAt == nil, event.status != "cancelled" else { return }
+            try Self.requireNoQueuedSeriesEdit(db, event: event)
             guard event.allDay else { throw WriteError.eventNotAllDay(id: id) }
             let pending = try PendingWrite.filter(Column("entity") == "event" && Column("entityId") == id).fetchOne(db)
             guard pending?.op != .delete else { return }

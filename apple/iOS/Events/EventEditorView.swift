@@ -14,6 +14,7 @@ struct EventEditorView: View {
     @State private var draft: CalendarEvent
     private let original: CalendarEvent
     @State private var saveError: String?
+    @State private var choosingScope = false
     @State private var recurrence: EventRecurrence?
     @State private var guests: EventGuestEntry
     /// The clock and length of the timed event from before All-day was switched on, so switching
@@ -51,6 +52,7 @@ struct EventEditorView: View {
                     EventComposerTextField(
                         placeholder: "Title", text: title,
                         focused: Binding(get: { titleFocused }, set: { titleFocused = $0 }),
+                        identifier: "event-editor-title",
                         onSubmit: { titleFocused = false })
                 }
 
@@ -98,12 +100,6 @@ struct EventEditorView: View {
 
                 if isNew {
                     EventRecurrenceSection(recurrence: $recurrence, timeZone: calendar.timeZone.identifier)
-                } else if draft.recurringEventId != nil {
-                    Section {
-                        Text("Part of a repeating event. Changes here apply to this occurrence only. Edit the series in Google Calendar.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
                 Section("Guests") {
@@ -113,6 +109,14 @@ struct EventEditorView: View {
                     TextField("Location", text: location)
                     TextField("Notes", text: notes, axis: .vertical)
                         .lineLimit(3...8)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let notification {
+                    EventNotificationNote(text: notification)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(.bar)
                 }
             }
             .scrollDismissesKeyboard(.immediately)
@@ -126,7 +130,11 @@ struct EventEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isNew ? "Add" : "Save") {
-                        save()
+                        if !isNew, original.recurringEventId != nil, !edit.fields.isEmpty {
+                            choosingScope = true
+                        } else {
+                            save(.instance)
+                        }
                     }
                     .disabled(!canSave)
                 }
@@ -134,6 +142,8 @@ struct EventEditorView: View {
             .onAppear {
                 titleFocused = isNew && (draft.summary ?? "").isEmpty
             }
+            .eventSaveScope(isPresented: $choosingScope, event: original, restriction: edit.seriesRestriction(from: original, calendar: calendar),
+                            notification: notification, save: save)
         }
         .presentationDetents([.large])
         .environment(\.calendar, model.calendar)
@@ -285,22 +295,20 @@ struct EventEditorView: View {
 
     /// Writes the edited fields over the store's row, so a sync since the sheet opened (a guest's
     /// answer, say) is kept, then closes. A failure shows in the toast.
-    private func save() {
-        var event = draft
-        if isNew || draft.summary != original.summary {
-            event.summary = Self.cleaned(draft.summary)
-        }
-        if isNew || draft.location != original.location {
-            event.location = Self.cleaned(draft.location)
-        }
-        if isNew || draft.description != original.description {
-            event.description = Self.cleaned(draft.description)
-        }
-        event.allDay = draft.allDay
-        event.startAt = draft.startAt
-        event.endAt = draft.endAt
-        guard model.save(event: event, original: isNew ? nil : original, recurrence: isNew ? recurrence : nil, attendees: guests.write(isNew: isNew)) else {
-            saveError = "The event could not be saved. It may have been deleted or its calendar changed."
+    private var edit: EventEdit {
+        EventEdit(original: original, draft: EventEdit.cleanedDraft(draft, original: isNew ? nil : original),
+                  attendees: guests.previewWrite(isNew: isNew))
+    }
+
+    private var notification: String? { edit.notification(for: original) }
+
+    private func save(_ scope: EventWrite.Scope) {
+        let edit = edit
+        let saved = scope == .series
+            ? model.saveSeries(edit, original: original)
+            : model.save(event: edit.draft, original: isNew ? nil : original, recurrence: isNew ? recurrence : nil, attendees: edit.attendees)
+        guard saved else {
+            saveError = model.toast?.message ?? "The event could not be saved."
             return
         }
         close()
@@ -310,9 +318,4 @@ struct EventEditorView: View {
         if let onDismiss { onDismiss() } else { dismiss() }
     }
 
-    /// Trimmed; nil when nothing is left.
-    private static func cleaned(_ text: String?) -> String? {
-        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed
-    }
 }

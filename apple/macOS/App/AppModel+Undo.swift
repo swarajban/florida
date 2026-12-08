@@ -27,13 +27,14 @@ struct UndoEntry {
         case moveEvent(eventId: String, from: DateInterval, to: DateInterval)
         /// A drag moved this instance of a repeating event, and the rest of its series with it.
         case moveEventSeries(eventId: String, from: DateInterval, to: DateInterval, expectedSeries: [AppDatabase.EventSeriesMember]? = nil)
+        case editEventSeries(AppDatabase.SeriesEditMutation)
 
         /// The task the write was on; nil for an event.
         var taskId: String? {
             switch self {
             case .revert(let id, _), .delete(let id): id
             case .undelete(let task): task.id
-            case .moveEvent, .moveEventSeries, .unavailable: nil
+            case .moveEvent, .moveEventSeries, .editEventSeries, .unavailable: nil
             }
         }
     }
@@ -138,6 +139,12 @@ extension AppModel {
                     eventMoves.append((eventId, to, from, false, nil))
                 case .moveEventSeries(let eventId, let from, let to, let expectedSeries):
                     eventMoves.append((eventId, to, from, true, expectedSeries))
+                case .editEventSeries(let mutation):
+                    guard try database.undoEventSeriesEdit(mutation) else {
+                        showGhost("Already changed")
+                        return
+                    }
+                    selection = .event(mutation.eventID)
                 }
             }
             for (taskId, changes) in taskReverts {

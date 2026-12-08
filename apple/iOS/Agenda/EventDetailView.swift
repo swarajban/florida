@@ -136,6 +136,9 @@ struct EventDetailView: View {
                     }
                     if model.canRespond(to: event) {
                         responseRow(event)
+                        if let note = EventEdit.rsvpNotification(for: event) {
+                            EventNotificationNote(text: note)
+                        }
                     } else {
                         LabeledContent("Your response") {
                             Label(EventTiming.responseText(event.responseStatus), systemImage: EventTiming.responseSymbol(event.responseStatus))
@@ -195,6 +198,10 @@ struct EventDetailView: View {
                         Button("Delete Event", role: .destructive) {
                             model.delete(event: event)
                             dismiss()
+                        }
+                    } message: {
+                        if let note = EventEdit.notification(for: event, action: .deleting) {
+                            Text(note)
                         }
                     }
                 }

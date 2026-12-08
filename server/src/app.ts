@@ -618,6 +618,15 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
     return c.json({ event, scheduling })
   })
 
+  app.put('/api/event-series/:id', async (c) => {
+    const body = eventBody.parse(await c.req.json())
+    if (body.scope !== 'series' || body.seriesFields === undefined) throw badRequest('series scope and fields required')
+    const event = await upsertEvent(db, sync, c.req.param('id'), body)
+    const scheduling = await reschedule('rescheduled due to updated event series')
+    if (event.deletedAt !== null) throw notFound(`event ${event.id}`)
+    return c.json({ event, scheduling })
+  })
+
   app.patch('/api/events/:id', async (c) => {
     const { blocksDay } = eventBlockingPatch.parse(await c.req.json())
     const event = await setEventBlocksDay(db, c.req.param('id'), blocksDay)
