@@ -4,6 +4,33 @@ import UIKit
 /// Wait for real content before capturing; a fixed launch delay can silently save a blank screen.
 final class SmokeTests: XCTestCase {
     @MainActor
+    func testDeclinedInviteLeavesPrimaryTaskWidth() {
+        let app = XCUIApplication()
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8, minute: 30))!
+        app.launchArguments = ["-demoData", "YES", "-uiDeclinedInviteDemo", "YES", "-uiTab", "agenda",
+                               "-uiAppearance", "light", "-uiAgendaMode", "day",
+                               "-demoNow", ISO8601DateFormatter().string(from: now)]
+        addTeardownBlock { @MainActor in
+            self.capture(app, "iphone-declined-invite")
+            app.terminate()
+        }
+        app.launch()
+        let invite = app.descendants(matching: .any)["grid-declined-demo-declined"].firstMatch
+        let task = app.descendants(matching: .any)["grid-task-demo-block-keys"].firstMatch
+        let found = invite.waitForExistence(timeout: 8) && task.exists
+        let inviteFrame = found ? invite.frame : .zero
+        let taskFrame = found ? task.frame : .zero
+        let primary = taskFrame.width > inviteFrame.width * 2 && inviteFrame.width > 0
+            && taskFrame.midY == inviteFrame.midY && taskFrame.maxX <= inviteFrame.minX
+        if !found || !primary {
+            capture(app, "iphone-declined-invite-assertion")
+            print("Declined invite: exists=\(invite.exists) frame=\(inviteFrame); task: exists=\(task.exists) frame=\(taskFrame)")
+        }
+        XCTAssertTrue(found)
+        XCTAssertTrue(primary)
+    }
+
+    @MainActor
     func testHideTasksFromCalendar() throws {
         continueAfterFailure = false
         let time = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 10)))

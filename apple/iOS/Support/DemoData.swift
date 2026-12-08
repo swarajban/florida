@@ -273,6 +273,13 @@ enum DemoData {
                                              allDay: true, autoBlocksDay: false, blockingReason: "Someone else’s time off"))
             }
         }
+        if UserDefaults.standard.bool(forKey: "uiDeclinedInviteDemo") {
+            var invite = event("demo-declined", work, "Vendor sync", at(0, 9, 30), at(0, 10, 15))
+            invite.responseStatus = "declined"
+            var allDayInvite = event("demo-declined-all-day", work, "Partner summit", utcDay(0), utcDay(1), allDay: true)
+            allDayInvite.responseStatus = "declined"
+            response.events += [invite, allDayInvite]
+        }
         if UserDefaults.standard.bool(forKey: "uiTaskGroupingDemo") {
             response = taskGroupingResponse(response, now: fixedNow ?? now)
         }

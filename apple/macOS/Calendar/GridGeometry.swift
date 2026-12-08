@@ -28,18 +28,21 @@ struct GridGeometry {
     /// The block's frame, inset a point so neighbours do not touch.
     func rect(for block: GridLayout.Block) -> CGRect {
         rect(dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-             startMinute: block.startMinute, endMinute: block.endMinute)
+             startMinute: block.startMinute, endMinute: block.endMinute,
+             widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
     }
 
     /// Where a task block was before the scheduler moved it.
     func rect(for slot: LayoutTransition.Slot) -> CGRect {
         rect(dayIndex: slot.dayIndex, column: slot.column, columnCount: slot.columnCount,
-             startMinute: slot.startMinute, endMinute: slot.endMinute)
+             startMinute: slot.startMinute, endMinute: slot.endMinute,
+             widthFraction: slot.widthFraction, leadingFraction: slot.leadingFraction)
     }
 
-    func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int) -> CGRect {
-        let width = contentWidth / CGFloat(max(columnCount, 1))
-        let x = x(forDay: dayIndex) + CGFloat(column) * width
+    func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int,
+              widthFraction: Double = 1, leadingFraction: Double = 0) -> CGRect {
+        let width = contentWidth * CGFloat(widthFraction) / CGFloat(max(columnCount, 1))
+        let x = x(forDay: dayIndex) + contentWidth * CGFloat(leadingFraction) + CGFloat(column) * width
         let rows = Self.rows(startMinute: startMinute, endMinute: endMinute, grid: grid)
         let inset = min(1, width / 4)
         return CGRect(x: x + inset, y: rows.lowerBound, width: width - 2 * inset, height: rows.upperBound - rows.lowerBound)

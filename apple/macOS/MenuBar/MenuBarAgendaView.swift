@@ -71,17 +71,26 @@ private struct AgendaRow: View {
     let now: Date
 
     var body: some View {
-        let isNow = entry.start <= now && now < entry.end
+        let isNow = !entry.isDeclined && entry.start <= now && now < entry.end
+        let timeRange = DateText.timeRange(entry.start, entry.end)
         let tint = entry.colorHex.flatMap(Color.init(hex:)) ?? (entry.isTask ? .defaultCategory : .defaultCalendar)
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(entry.isTask ? tint.opacity(0.5) : tint)
-                .frame(width: 3, height: 28)
+            if entry.isDeclined {
+                Image(systemName: DeclinedInviteStyle.symbol)
+                    .font(.caption)
+                    .foregroundStyle(DeclinedInviteStyle.ink)
+                    .accessibilityHidden(true)
+            } else {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(entry.isTask ? tint.opacity(0.5) : tint)
+                    .frame(width: 3, height: 28)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.title)
                     .lineLimit(1)
-                    .foregroundStyle(entry.isTask ? Color.secondary : Color.primary)
-                Text(isNow ? "Now · until \(DateText.time(entry.end))" : "\(DateText.timeRange(entry.start, entry.end)) · \(AppModel.untilText(entry.start, now: now))")
+                    .foregroundStyle(entry.isDeclined ? DeclinedInviteStyle.ink : (entry.isTask ? Color.secondary : Color.primary))
+                Text(entry.isDeclined ? "\(timeRange) · Declined" :
+                    (isNow ? "Now · until \(DateText.time(entry.end))" : "\(timeRange) · \(AppModel.untilText(entry.start, now: now))"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()

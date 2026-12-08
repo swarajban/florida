@@ -16,7 +16,7 @@ public enum AllDayBlocking {
     }
 
     public static func isEffective(_ event: CalendarEvent, calendarBlocksScheduling: Bool) -> Bool {
-        event.allDay && event.isVisible && calendarBlocksScheduling
+        event.allDay && event.isVisible && !event.isDeclined && calendarBlocksScheduling
             && (event.blocksDay ?? event.autoBlocksDay ?? event.isOutOfOffice)
     }
 

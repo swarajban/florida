@@ -154,8 +154,11 @@ struct TimeGridCanvas: View {
         let alpha: Double = block.end < now || block.isSuggestion ? 0.6 : 1
         // Arbitrary calendar colors (including yellow) are not safe text colors in both themes.
         // Keep their identity in the fill/rim; ink stays readable on every subtle fill.
-        let textColor = FloridaStyle.ink.opacity(alpha)
+        let textColor = block.isDeclined ? DeclinedInviteStyle.ink : FloridaStyle.ink.opacity(alpha)
         switch block.kind {
+        case .event where block.isDeclined:
+            context.fill(shape, with: .color(block.tint.opacity(DeclinedInviteStyle.fillOpacity)))
+            context.stroke(shape, with: .color(DeclinedInviteStyle.outline), style: DeclinedInviteStyle.stroke)
         case .event:
             context.fill(shape, with: .color(block.tint.opacity(0.12 * alpha)))
             context.stroke(shape, with: .color(block.tint.opacity(0.5 * alpha)), lineWidth: 1)
@@ -188,7 +191,7 @@ struct TimeGridCanvas: View {
 
         var inner = context
         inner.clip(to: shape)
-        let isCurrent = showsProgress && !block.isSuggestion && block.kind != .completed
+        let isCurrent = showsProgress && !block.isDeclined && !block.isSuggestion && block.kind != .completed
             && block.kind != .catchUp && block.start <= now && now < block.end
         if isCurrent {
             drawProgressFill(of: block, in: &inner, rect: rect)
@@ -240,6 +243,7 @@ struct TimeGridCanvas: View {
     /// The corner mark: pinned, suggested, the gym, project time, or sharing its hour.
     private static func glyph(for block: GridLayout.Block) -> String? {
         switch block.kind {
+        case .event where block.isDeclined: DeclinedInviteStyle.symbol
         case .completed: "checkmark.circle.fill"
         case .task(pinned: true): "pin.fill"
         case .suggestion: "moon.stars"

@@ -188,19 +188,25 @@ private struct AllDayBar: View {
                 Image(systemName: "shield.lefthalf.filled")
                     .font(.caption2)
             }
+            if block.event.isDeclined {
+                Image(systemName: DeclinedInviteStyle.symbol)
+                    .accessibilityHidden(true)
+            }
             Text(title ?? block.title)
         }
             .font(.caption)
             .lineLimit(1)
-            .foregroundStyle(FloridaStyle.ink.opacity(opacity))
+            .foregroundStyle(block.event.isDeclined ? DeclinedInviteStyle.ink : FloridaStyle.ink.opacity(opacity))
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(block.tint.opacity(0.12 * opacity), in: shape)
-            .overlay(shape.strokeBorder(block.tint.opacity(0.4 * opacity), lineWidth: 1))
+            .background(block.tint.opacity(block.event.isDeclined ? DeclinedInviteStyle.fillOpacity : 0.12 * opacity), in: shape)
+            .overlay(shape.strokeBorder(block.tint.opacity(block.event.isDeclined ? 0 : 0.4 * opacity), lineWidth: 1))
+            .declinedInviteOutline(block.event.isDeclined, radius: 4)
             .contentShape(shape)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title ?? block.title)
-            .accessibilityValue(protectsDay ? "All day, Protected. \(AllDayBlocking.explanation(for: block.event))" : "All day")
+            .accessibilityValue(block.event.isDeclined ? "All day, Declined" :
+                (protectsDay ? "All day, Protected. \(AllDayBlocking.explanation(for: block.event))" : "All day"))
             .accessibilityIdentifier("all-day-event-\(block.event.id)")
             .accessibilityAddTraits(.isButton)
     }

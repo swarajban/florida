@@ -34,6 +34,8 @@ struct GridLayout {
         let dayIndex: Int
         let column: Int
         let columnCount: Int
+        var widthFraction: Double = 1
+        var leadingFraction: Double = 0
         let startMinute: Int
         let endMinute: Int
         let start: Date
@@ -52,6 +54,7 @@ struct GridLayout {
         let alongside: String?
 
         var isEvent: Bool { kind == .event }
+        var isDeclined = false
 
         /// The gym or project time: on the plan, but not a task or an event.
         var isPlanBlock: Bool { kind == .commitment || kind == .projectTime }
@@ -71,6 +74,7 @@ struct GridLayout {
 
     /// An all-day event in the strip above the grid.
     struct AllDayBlock: Identifiable, Hashable {
+        var isDeclined = false
         let id: String
         let item: ItemID
         let row: Int
@@ -243,6 +247,7 @@ struct GridLayout {
         let companions = ParallelWork.companionTitles(
             placements: showTasksOnCalendar ? placements : [], tasksById: tasksById, planBlocks: planBlocks)
 
+        let declined = Set(events.lazy.filter(\.isDeclined).map(\.id))
         let rows = AllDayLayout.rows(allDay, days: days, calendar: calendar)
         layout.allDayRowCount = rows.count
         layout.allDayByDay = Array(repeating: [], count: days.count)
@@ -250,7 +255,7 @@ struct GridLayout {
             for span in row {
                 guard let source = sources[span.id] else { continue }
                 let block = AllDayBlock(
-                    id: span.id, item: source.item, row: span.row, startDayIndex: span.startDayIndex,
+                    isDeclined: declined.contains(span.id), id: span.id, item: source.item, row: span.row, startDayIndex: span.startDayIndex,
                     endDayIndex: span.endDayIndex, start: source.start,
                     localEnd: AllDayDate.localDays(start: source.start, end: source.end, calendar: calendar).upperBound,
                     title: source.title, tint: source.tint)
@@ -271,16 +276,18 @@ struct GridLayout {
             let dayEnd = DateNavigation.shift(day, by: 1, calendar: calendar)
             let items = timed.filter { $0.start < dayEnd && $0.end > day }
             let visibleItems = showTasksOnCalendar ? items : items.filter { sources[$0.id]?.kind.isTaskDerived == false }
-            let frames = DayLayout.layout(visibleItems, day: day, calendar: calendar)
-            let blocks: [Block] = LaneColumns.ordered(frames, lanes: lanes).compactMap { frame in
+            let frames = DayLayout.layered(visibleItems, declined: declined, lanes: lanes, day: day, calendar: calendar)
+            let blocks: [Block] = frames.compactMap { frame in
                 guard let source = sources[frame.id] else { return nil }
                 let beside = companions[frame.id] ?? []
                 return Block(
                     id: frame.id, item: source.item, kind: source.kind, dayIndex: index, column: frame.column,
-                    columnCount: frame.columnCount, startMinute: frame.startMinute, endMinute: frame.endMinute,
+                    columnCount: frame.columnCount, widthFraction: frame.widthFraction, leadingFraction: frame.leadingFraction,
+                    startMinute: frame.startMinute, endMinute: frame.endMinute,
                     start: source.start, end: source.end, title: source.title, tint: source.tint,
                     slotKey: source.slotKey, rim: source.rim, companions: beside,
-                    alongside: beside.isEmpty ? nil : PlanText.alongside(beside))
+                    alongside: beside.isEmpty ? nil : PlanText.alongside(beside),
+                    isDeclined: declined.contains(frame.id))
             }
             layout.blocksByDay.append(blocks)
             if needsHours, options.freeGaps {
@@ -288,7 +295,7 @@ struct GridLayout {
                 let occupied = showTasksOnCalendar || items.count == visibleItems.count
                     ? frames : DayLayout.layout(items, day: day, calendar: calendar)
                 let busy = occupied.compactMap { frame in
-                    sources[frame.id]?.kind == .completed ? nil : frame.startMinute..<frame.endMinute
+                    sources[frame.id]?.kind == .completed || declined.contains(frame.id) ? nil : frame.startMinute..<frame.endMinute
                 }
                 layout.gapsByDay.append(gaps(dayIndex: index, day: day, working: ahead, busy: busy, calendar: calendar))
             } else {

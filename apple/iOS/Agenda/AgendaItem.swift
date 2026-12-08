@@ -67,7 +67,12 @@ enum AgendaItem: Identifiable, Hashable {
     }
 
     func isInProgress(at now: Date) -> Bool {
-        start <= now && now < end
+        countsInTimeline && start <= now && now < end
+    }
+
+    var countsInTimeline: Bool {
+        if case .event(let event) = self { return !event.isDeclined }
+        return true
     }
 
     func isOver(at now: Date) -> Bool {
@@ -141,7 +146,7 @@ enum TimelineRow: Identifiable, Hashable {
         var rows: [TimelineRow] = []
         var busyUntil: Date?
         for item in items {
-            if showsGaps, let busyUntil, let gap = gap(from: busyUntil, to: item.start, now: now) {
+            if item.countsInTimeline, showsGaps, let busyUntil, let gap = gap(from: busyUntil, to: item.start, now: now) {
                 rows.append(.gap(gap))
             }
             switch item {
@@ -149,12 +154,14 @@ enum TimelineRow: Identifiable, Hashable {
             case .block, .ghost:
                 if showsTasks { rows.append(.item(item)) }
             }
-            busyUntil = max(busyUntil ?? item.end, item.end)
+            if item.countsInTimeline {
+                busyUntil = max(busyUntil ?? item.end, item.end)
+            }
         }
         guard let now else { return rows }
         let index = rows.firstIndex { row in
             switch row {
-            case .item(let item): item.start > now
+            case .item(let item): item.countsInTimeline && item.start > now
             case .gap: true
             case .now: false
             }

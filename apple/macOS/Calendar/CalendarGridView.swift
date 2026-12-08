@@ -50,7 +50,7 @@ struct CalendarGridView: View {
                                 grid: Self.grid, gutterWidth: Self.gutterWidth)
                         }
                         .accessibilityChildren {
-                            catchUpAccessibility(frames: frames)
+                            blockAccessibility(frames: frames)
                         }
                         if model.availabilityShare != nil {
                             AvailabilityGridOverlay()
@@ -152,11 +152,11 @@ struct CalendarGridView: View {
         return blocks.first { $0.dayIndex == day } ?? blocks.first
     }
 
-    private func catchUpAccessibility(frames: GridGeometry) -> some View {
-        ForEach(model.gridLayout.blocksByDay.joined().filter { $0.kind == .catchUp }, id: \.self) { block in
+    private func blockAccessibility(frames: GridGeometry) -> some View {
+        ForEach(model.gridLayout.blocksByDay.joined().filter { $0.isEvent || $0.isTask || $0.kind == .catchUp }, id: \.self) { block in
+            let rect = frames.rect(for: block)
             if case .catchUp(let id) = block.item,
                let data = model.planSummary.catchUpBlocks.first(where: { $0.id == id }) {
-                let rect = frames.rect(for: block)
                 Button(block.title) {
                     guard model.availabilityShare == nil else { return }
                     model.select(block.item, in: .calendar)
@@ -164,6 +164,16 @@ struct CalendarGridView: View {
                 }
                 .catchUpBlockAccessibility(itemCount: data.items.count)
                 .accessibilityValue(Text(DateText.timeRange(block.start, block.end)))
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+            } else if block.isEvent || block.isTask {
+                Button(block.title) {
+                    guard model.availabilityShare == nil else { return }
+                    model.select(block.item, in: .calendar)
+                    model.editSelection()
+                }
+                .accessibilityIdentifier("\(block.isDeclined ? "grid-declined" : (block.isEvent ? "grid-event" : "grid-task"))-\(block.id)")
+                .accessibilityValue(Text((block.isDeclined ? "Declined, " : "") + DateText.timeRange(block.start, block.end)))
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
             }

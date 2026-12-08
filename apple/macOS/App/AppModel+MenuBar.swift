@@ -11,6 +11,7 @@ struct AgendaEntry: Identifiable, Hashable {
     let colorHex: String?
     let joinURL: URL?
     let isTask: Bool
+    var isDeclined = false
 }
 
 // The menu bar extra replaces a separate date / next-meeting app, so its title leads with the
@@ -31,7 +32,7 @@ extension AppModel {
 
     /// The next timed meeting today that has not started, else the one in progress.
     func nextMeeting(after now: Date) -> AgendaEntry? {
-        let meetings = remainingAgenda(after: now).filter { !$0.isTask }
+        let meetings = remainingAgenda(after: now).filter { !$0.isTask && !$0.isDeclined }
         return meetings.first { $0.start > now } ?? meetings.first
     }
 
@@ -44,7 +45,8 @@ extension AppModel {
             let summary = event.summary?.trimmingCharacters(in: .whitespaces) ?? ""
             return AgendaEntry(
                 id: event.id, title: summary.isEmpty ? "(No title)" : summary, start: start, end: end,
-                colorHex: calendarsById[event.calendarId]?.color, joinURL: event.joinURL, isTask: false)
+                colorHex: calendarsById[event.calendarId]?.color, joinURL: event.isDeclined ? nil : event.joinURL,
+                isTask: false, isDeclined: event.isDeclined)
         }
         let blocks = agenda.placements.compactMap { block -> AgendaEntry? in
             guard block.placement.endAt > now,

@@ -27,6 +27,8 @@ struct DayGridLayout: Equatable {
         let dayIndex: Int
         let column: Int
         let columnCount: Int
+        let widthFraction: Double
+        let leadingFraction: Double
         /// Wall-clock minutes within the column, from `DayLayout` (at least the minimum span).
         let startMinute: Int
         let endMinute: Int
@@ -44,6 +46,11 @@ struct DayGridLayout: Equatable {
 
         var isEvent: Bool {
             if case .event = item { return true }
+            return false
+        }
+
+        var isDeclined: Bool {
+            if case .event(let event) = item { return event.isDeclined }
             return false
         }
 
@@ -251,11 +258,13 @@ struct DayGridLayout: Equatable {
             }
         }
 
+        let declined = Set(events.lazy.filter(\.isDeclined).map(\.id))
         for (index, day) in days.enumerated() {
             let dayEnd = nextDayStart(after: day, calendar: calendar)
             let items = timed.filter { $0.start < dayEnd && $0.end > day }
-            let frames = DayLayout.layout(items, day: day, calendar: calendar, minimumMinutes: minimumMinutes)
-            for frame in LaneColumns.ordered(frames, lanes: lanes) {
+            let frames = DayLayout.layered(items, declined: declined, lanes: lanes,
+                                           day: day, calendar: calendar, minimumMinutes: minimumMinutes)
+            for frame in frames {
                 guard let source = sources[frame.id] else { continue }
                 let timeText: String
                 if case .ghost(let ghost) = source.item, let at = ghost.completedAt {
@@ -265,7 +274,8 @@ struct DayGridLayout: Equatable {
                 }
                 layout.blocks.append(Block(
                     id: "\(day.timeIntervalSinceReferenceDate)-\(frame.id)", item: source.item, dayIndex: index, column: frame.column,
-                    columnCount: frame.columnCount, startMinute: frame.startMinute, endMinute: frame.endMinute,
+                    columnCount: frame.columnCount, widthFraction: frame.widthFraction, leadingFraction: frame.leadingFraction,
+                    startMinute: frame.startMinute, endMinute: frame.endMinute,
                     start: source.start, end: source.end, title: source.title,
                     timeText: timeText, tint: source.tint, rim: source.rim,
                     isPinned: source.isPinned, isDone: source.isDone))
