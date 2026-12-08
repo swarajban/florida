@@ -18,7 +18,7 @@ enum WidgetStore {
         guard let database else { return nil }
         do {
             let categories = try categoriesById(database)
-            let events = try database.events(in: range, calendar: calendar)
+            let events = try database.events(in: range, calendar: calendar).filter { !$0.isDeclined }
                 .filter { !$0.allDay }
                 .map(WidgetBlock.init(event:))
             let blocks = try database.scheduledBlocks(in: range)
@@ -36,7 +36,7 @@ enum WidgetStore {
         do {
             let categories = try categoriesById(database)
             let agenda = try database.agenda(for: day, calendar: calendar)
-            let events = agenda.events.map(WidgetBlock.init(event:))
+            let events = agenda.events.filter { !$0.isDeclined }.map(WidgetBlock.init(event:))
             let blocks = agenda.placements.map { WidgetBlock(block: $0, category: categories[$0.task.categoryId]) }
             return (events + blocks).sorted(by: WidgetBlock.byStart)
         } catch {

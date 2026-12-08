@@ -299,7 +299,6 @@ extension AppDatabase {
             WHERE calendar.selected
               AND event.deletedAt IS NULL
               AND event.status <> 'cancelled'
-              AND (event.responseStatus IS NULL OR event.responseStatus <> 'declined')
               AND event.startAt IS NOT NULL AND event.endAt IS NOT NULL
               AND ((event.allDay = 0 AND event.startAt < ? AND event.endAt > ?)
                 OR (event.allDay = 1 AND event.startAt < ? AND event.endAt > ?))

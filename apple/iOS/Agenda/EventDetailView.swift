@@ -290,6 +290,7 @@ struct EventDetailView: View {
     }
 
     private func statusBadge(_ event: CalendarEvent) -> String? {
+        if event.isDeclined { return "Shown as free" }
         if event.isOutOfOffice { return "Out of office" }
         if event.status == "tentative" { return "Tentative" }
         if event.transparency == "transparent" { return "Shown as free" }

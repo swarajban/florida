@@ -138,6 +138,21 @@ jobs:
             apple/ui-test.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: Export focused Mac screenshots
+        if: always()
+        run: |
+          for result in apple/build/results/*.xcresult; do
+            [ -d "$result" ] || continue
+            xcrun xcresulttool export attachments --path "$result" --output-path apple/build/focused-screenshots
+          done
+      - name: Upload focused Mac screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-focused-screenshots
+          path: apple/build/focused-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
 
   iphone_focused:
     name: Focused iPhone tests

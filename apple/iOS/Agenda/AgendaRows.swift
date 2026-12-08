@@ -25,7 +25,15 @@ struct EventRow: View {
             TimeColumn(start: event.startAt, end: event.endAt)
                 .padding(.top, Self.cardPadding)
             HStack(alignment: .top, spacing: 12) {
-                EventBar(style: style)
+                if event.isDeclined {
+                    Image(systemName: DeclinedInviteStyle.symbol)
+                        .font(.caption)
+                        .padding(.leading, 8)
+                        .padding(.top, Self.cardPadding + 3)
+                        .accessibilityHidden(true)
+                } else {
+                    EventBar(style: style)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Button(action: onOpen) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -49,7 +57,7 @@ struct EventRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows the event")
-                    .accessibilityValue(style.accessibilityDescription)
+                    .accessibilityValue(event.isDeclined ? "Declined, \(style.accessibilityDescription)" : style.accessibilityDescription)
                     if let place {
                         EventLocationMenu(location: place, eventID: event.id)
                             .font(.caption)
@@ -57,7 +65,7 @@ struct EventRow: View {
                     }
                 }
                 .padding(.vertical, Self.cardPadding)
-                if event.joinURL != nil {
+                if !event.isDeclined, event.joinURL != nil {
                     Image(systemName: "video")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -66,9 +74,11 @@ struct EventRow: View {
                 }
             }
             .padding(.trailing, 10)
-            .background(style.fill.opacity(Self.fillOpacity))
+            .background(style.fill.opacity(event.isDeclined ? DeclinedInviteStyle.fillOpacity : Self.fillOpacity))
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            .declinedInviteOutline(event.isDeclined, radius: 6)
         }
+        .foregroundStyle(event.isDeclined ? DeclinedInviteStyle.ink : Color.primary)
         .padding(.vertical, 3)
         .opacity(AgendaItem.event(event).isOver(at: now) ? 0.55 : 1)
     }
@@ -208,8 +218,14 @@ struct AllDayEventRow: View {
         HStack(spacing: 10) {
             Button(action: onOpen) {
                 HStack(spacing: 10) {
-                    EventBar(style: style)
-                        .frame(height: 18)
+                    if event.isDeclined {
+                        Image(systemName: DeclinedInviteStyle.symbol)
+                            .font(.caption)
+                            .accessibilityHidden(true)
+                    } else {
+                        EventBar(style: style)
+                            .frame(height: 18)
+                    }
                     if protectsDay {
                         Image(systemName: "shield.lefthalf.filled")
                             .font(.caption)
@@ -238,14 +254,18 @@ struct AllDayEventRow: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the event")
             .accessibilityIdentifier("all-day-event-\(event.id)")
-            .accessibilityValue("All day, \(style.accessibilityDescription)\(protectsDay ? ", Protected. " + AllDayBlocking.explanation(for: event) : "")")
+            .accessibilityValue(event.isDeclined ? "All day, Declined" :
+                "All day, \(style.accessibilityDescription)\(protectsDay ? ", Protected. " + AllDayBlocking.explanation(for: event) : "")")
             if let place {
                 EventLocationMenu(location: place, eventID: event.id)
                     .font(.caption)
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 1)
+        .foregroundStyle(event.isDeclined ? DeclinedInviteStyle.ink : Color.primary)
+        .padding(.vertical, event.isDeclined ? 4 : 1)
+        .padding(.horizontal, event.isDeclined ? 6 : 0)
+        .declinedInviteOutline(event.isDeclined, radius: 4)
     }
 }
 

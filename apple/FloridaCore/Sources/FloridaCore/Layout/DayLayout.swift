@@ -27,6 +27,8 @@ public struct LayoutFrame<ID: Hashable & Sendable>: Hashable, Sendable {
     /// Wall-clock minutes from the start of the day, clamped to [0, 1440].
     public var startMinute: Int
     public var endMinute: Int
+    public var widthFraction: Double = 1
+    public var leadingFraction: Double = 0
 
     public init(id: ID, column: Int, columnCount: Int, startMinute: Int, endMinute: Int) {
         self.id = id
@@ -41,6 +43,46 @@ public struct LayoutFrame<ID: Hashable & Sendable>: Hashable, Sendable {
 
 public enum DayLayout {
     public static let minutesPerDay = 1440
+
+    /// Packs declined invitations independently, reserving a narrow trailing strip only in
+    /// clusters where they share time with primary blocks.
+    public static func layered<ID: Hashable & Sendable>(
+        _ items: [LayoutItem<ID>], declined: Set<ID>, lanes: [ID: Int],
+        day: Date, calendar: Calendar, minimumMinutes: Int = 15
+    ) -> [LayoutFrame<ID>] {
+        let primary = LaneColumns.ordered(
+            layout(items.filter { !declined.contains($0.id) }, day: day, calendar: calendar, minimumMinutes: minimumMinutes),
+            lanes: lanes)
+        let secondary = layout(
+            items.filter { declined.contains($0.id) }, day: day, calendar: calendar, minimumMinutes: minimumMinutes)
+        guard !secondary.isEmpty else { return primary }
+
+        let primaryShare = 0.76
+        var frames = (primary + secondary).sorted { $0.startMinute < $1.startMinute }
+        var first = 0
+        while first < frames.count {
+            var end = first + 1
+            var lastMinute = frames[first].endMinute
+            while end < frames.count, frames[end].startMinute < lastMinute {
+                lastMinute = max(lastMinute, frames[end].endMinute)
+                end += 1
+            }
+            let cluster = first..<end
+            if cluster.contains(where: { declined.contains(frames[$0].id) }),
+               cluster.contains(where: { !declined.contains(frames[$0].id) }) {
+                for index in cluster {
+                    if declined.contains(frames[index].id) {
+                        frames[index].leadingFraction = primaryShare
+                        frames[index].widthFraction = 1 - primaryShare
+                    } else {
+                        frames[index].widthFraction = primaryShare
+                    }
+                }
+            }
+            first = end
+        }
+        return frames
+    }
 
     /// Assigns columns to overlapping items the way Google Calendar / Fantastical do: items are
     /// sorted by start, then longer first; items that transitively overlap form a cluster; within a

@@ -151,6 +151,23 @@ function eventRow(id: string, over: Partial<EventRow> = {}): EventRow {
 const base = { now: NOW, horizonDays: 28, timeZone: LA, routineBlocks: [routineBlockRow('work')] }
 
 describe('buildSchedulerInput', () => {
+  it('schedules work over a declined invite but not an accepted one', () => {
+    const start = NOW.toISOString()
+    const end = '2026-11-09T17:30:00.000Z'
+    const source = {
+      ...base,
+      horizonDays: 1,
+      categories: [categoryRow('work')],
+      tasks: [taskRow('task', 'work', { durationMinutes: 30 })],
+    }
+    const place = (responseStatus: string) => schedule(buildSchedulerInput({
+      ...source,
+      events: [eventRow('invite', { startAt: new Date(start), endAt: new Date(end), responseStatus })],
+    })).placements.find((p) => p.taskId === 'task')
+    expect(place('declined')).toMatchObject({ start, end })
+    expect(place('accepted')?.start).toBe(end)
+  })
+
   it('parks waiting work outside the horizon without consuming budgets and passes eligible follow-ups to the scheduler', () => {
     const src = {
       ...base, horizonDays: 1,

@@ -68,6 +68,7 @@ targets:
       - path: Share
         excludes: [Info.plist, FloridaShare.entitlements]
       - Design/FloridaStyle.swift
+      - Design/DeclinedInviteStyle.swift
       - Design/TaskRecurrenceSection.swift
       - Design/EventRecurrenceSection.swift
       - Design/EventQuickAddComposer.swift
@@ -187,6 +188,7 @@ targets:
     sources:
       - macOS
       - Design/FloridaStyle.swift
+      - Design/DeclinedInviteStyle.swift
       - Design/TaskRecurrenceSection.swift
       - Design/EventRecurrenceSection.swift
       - Design/EventQuickAddComposer.swift

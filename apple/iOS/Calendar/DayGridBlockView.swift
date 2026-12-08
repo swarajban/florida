@@ -22,8 +22,7 @@ struct DayGridBlockView: View {
     var showsThirdLine = false
     var showsCompactTimeLine = false
 
-    /// What UI tests find a plan block by: "grid-plan-" and the block's id, such as
-    /// "grid-plan-commitment:gym@<start>". Events and task blocks carry no identifier.
+    /// What UI tests find a plan block by: "grid-plan-" and the block's id.
     static func planIdentifier(_ plan: PlanBlock) -> String {
         "grid-plan-\(plan.id)"
     }
@@ -38,6 +37,10 @@ struct DayGridBlockView: View {
         } else if case .catchUp(let catchUp) = block.item {
             catchUpContent
                 .accessibilityIdentifier("grid-catch-up-\(catchUp.id)")
+        } else if case .event(let event) = block.item, block.isDeclined {
+            content.accessibilityIdentifier("grid-declined-\(event.id)")
+        } else if case .task(let task) = block.item {
+            content.accessibilityIdentifier("grid-task-\(task.placement.id)")
         } else {
             content
         }
@@ -92,10 +95,14 @@ struct DayGridBlockView: View {
     @ViewBuilder
     private var content: some View {
         let shape = RoundedRectangle(cornerRadius: 5)
-        let textColor = FloridaStyle.ink.opacity(alpha)
+        let textColor = block.isDeclined ? DeclinedInviteStyle.ink : FloridaStyle.ink.opacity(alpha)
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .top, spacing: 2) {
-                if block.isDone {
+                if block.isDeclined {
+                    Image(systemName: DeclinedInviteStyle.symbol)
+                        .font(.system(size: 9))
+                        .padding(.top, 2)
+                } else if block.isDone {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 10))
                         .padding(.top, 2)
@@ -133,7 +140,7 @@ struct DayGridBlockView: View {
             }
         }
         .foregroundStyle(textColor)
-        .padding(.horizontal, block.rim == nil ? 5 : 7)
+        .padding(.horizontal, block.rim == nil || block.isDeclined ? 5 : 7)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
@@ -151,12 +158,15 @@ struct DayGridBlockView: View {
             }
         }
         .overlay {
-            shape.strokeBorder(
-                block.tint.opacity(strokeOpacity),
-                style: StrokeStyle(lineWidth: 1, dash: block.isSuggestion ? [1, 3] : (dashed ? [3, 2] : [])))
+            if !block.isDeclined {
+                shape.strokeBorder(
+                    block.tint.opacity(strokeOpacity),
+                    style: StrokeStyle(lineWidth: 1, dash: block.isSuggestion ? [1, 3] : (dashed ? [3, 2] : [])))
+            }
         }
+        .declinedInviteOutline(block.isDeclined, radius: 5)
         .overlay(alignment: .leading) {
-            if let rim = block.rim {
+            if let rim = block.rim, !block.isDeclined {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(rim.opacity(alpha))
                     .frame(width: 2)
@@ -166,7 +176,7 @@ struct DayGridBlockView: View {
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(timeText)
+        .accessibilityValue(block.isDeclined ? "Declined, \(timeText)" : timeText)
         // A plan block does nothing on a tap yet (`DayGridView.onSelectPlanBlock`), so it is not
         // announced as a button.
         .accessibilityAddTraits(block.isPlan ? [] : .isButton)
@@ -185,6 +195,7 @@ struct DayGridBlockView: View {
     }
 
     private var fillOpacity: Double {
+        if block.isDeclined { return DeclinedInviteStyle.fillOpacity }
         if block.isSuggestion { return 0.03 }
         if block.isPlan { return 0.05 * alpha }
         return (block.isEvent ? 0.12 : 0.08) * alpha + (isLifted ? 0.1 : 0)

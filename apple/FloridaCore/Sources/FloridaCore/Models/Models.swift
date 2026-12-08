@@ -758,10 +758,12 @@ public struct CalendarEvent: Codable, Hashable, Sendable, Identifiable {
         deletedAt = try container.decodeIfPresent(Date.self, forKey: .deletedAt)
     }
 
-    /// Whether the event occupies time on the calendar: live, timed, not declined.
+    /// Whether the event is shown on the calendar. Declined invitations stay visible.
     public var isVisible: Bool {
-        deletedAt == nil && status != "cancelled" && responseStatus != "declined"
+        deletedAt == nil && status != "cancelled"
     }
+
+    public var isDeclined: Bool { responseStatus == "declined" }
 
     public var isOutOfOffice: Bool { eventType == "outOfOffice" }
 

@@ -67,7 +67,7 @@ struct MonthCellView: View {
                 .background(isToday ? FloridaStyle.ink : .clear, in: Circle())
             DayBlockingHeader(day: day)
             ForEach(allDay.prefix(lineLimit)) { block in
-                line(item: block.item, day: day, text: block.title, tint: block.tint, filled: true)
+                line(item: block.item, day: day, text: block.title, tint: block.tint, filled: true, declined: block.isDeclined)
             }
             ForEach(timed.prefix(max(0, lineLimit - allDay.count))) { block in
                 if case .catchUp(let id) = block.item,
@@ -76,7 +76,7 @@ struct MonthCellView: View {
                 } else {
                     line(
                         item: block.item, day: day, text: "\(DateText.time(block.start)) \(block.title)",
-                        tint: block.tint, filled: block.isEvent, completed: block.kind == .completed)
+                        tint: block.tint, filled: block.isEvent, completed: block.kind == .completed, declined: block.isDeclined)
                 }
             }
             if overflow > 0 {
@@ -144,7 +144,8 @@ struct MonthCellView: View {
         .catchUpPopover(model, id: layout.day(of: block.item) == day ? data.id : nil)
     }
 
-    private func line(item: ItemID, day: Date, text: String, tint: Color, filled: Bool, completed: Bool = false) -> some View {
+    private func line(item: ItemID, day: Date, text: String, tint: Color, filled: Bool,
+                      completed: Bool = false, declined: Bool = false) -> some View {
         let isSelected = model.selection == item
         let identifier = switch item {
         case .event(let id): "month-event-\(id)"
@@ -161,6 +162,11 @@ struct MonthCellView: View {
                 // Jump mode: the label takes the dot's place.
                 JumpBadge(label: label)
                     .accessibilityIdentifier("\(identifier)-jump")
+            } else if declined {
+                Image(systemName: DeclinedInviteStyle.symbol)
+                    .font(.system(size: 8))
+                    .foregroundStyle(DeclinedInviteStyle.ink)
+                    .accessibilityHidden(true)
             } else if completed {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 8))
@@ -175,11 +181,14 @@ struct MonthCellView: View {
                 .font(.caption2)
                 .strikethrough(completed)
                 .lineLimit(1)
+                .foregroundStyle(declined ? DeclinedInviteStyle.ink : Color.primary)
                 .accessibilityIdentifier(identifier)
+                .accessibilityValue(declined ? "Declined" : "")
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 1)
         .background(isSelected ? FloridaStyle.ink.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 3))
+        .declinedInviteOutline(declined, radius: 3)
         .contentShape(Rectangle())
         .onClick { isDouble in
             if model.jumpLabel(for: item) != nil {

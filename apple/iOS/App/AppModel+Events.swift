@@ -87,8 +87,7 @@ extension AppModel {
         showToast(Toast(message: "Deleted “\(AgendaItem.event(event).title)”", systemImage: "trash.fill", style: .info))
     }
 
-    /// The store's copy of the event (the row the view holds may be a moment old, and a declined
-    /// event leaves the agenda while staying in the store).
+    /// The store's copy of the event (the row the view holds may be a moment old).
     func storedVersion(of event: CalendarEvent) -> CalendarEvent {
         (try? database?.event(id: event.id)) ?? event
     }

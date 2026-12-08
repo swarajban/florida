@@ -41,12 +41,14 @@ struct DayGridGeometry: Equatable {
     /// The block's frame, inset a point so neighbours do not touch.
     func rect(for block: DayGridLayout.Block) -> CGRect {
         rect(dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-             startMinute: block.startMinute, endMinute: block.endMinute)
+             startMinute: block.startMinute, endMinute: block.endMinute,
+             widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
     }
 
-    func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int) -> CGRect {
-        let width = columnWidth / CGFloat(max(columnCount, 1))
-        let x = x(forDay: dayIndex) + CGFloat(column) * width
+    func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int,
+              widthFraction: Double = 1, leadingFraction: Double = 0) -> CGRect {
+        let width = columnWidth * CGFloat(widthFraction) / CGFloat(max(columnCount, 1))
+        let x = x(forDay: dayIndex) + columnWidth * CGFloat(leadingFraction) + CGFloat(column) * width
         let y = CGFloat(grid.y(forMinute: startMinute))
         let height = CGFloat(grid.y(forMinute: endMinute)) - y
         return CGRect(x: x + 1, y: y + 0.5, width: max(width - 2, 2), height: max(height - 1, 4))

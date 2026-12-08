@@ -370,32 +370,18 @@ extension AppModel {
         showGhost("Moved all to \(DateText.time(start)) · z to undo", for: .seconds(3))
     }
 
-    /// status is "accepted", "tentative" or "declined". The own entry in the guest list follows,
-    /// so the popover agrees with itself. A declined event leaves the calendar (the store's
-    /// queries hide it), so its popover closes and the selection moves on.
+    /// Updates the guest list and calendar from the local save, without waiting for sync.
     func respond(to event: CalendarEvent, status: String) {
         guard requireEditable(event) else { return }
         let previous = storedVersion(of: event)
         if previous.responseStatus != status {
-            if status == "declined" {
-                let alert = NSAlert()
-                alert.messageText = "Decline \(Self.quoted(Self.title(of: event)))?"
-                alert.informativeText = "Google will be notified. This response cannot be undone here."
-                alert.addButton(withTitle: "Decline")
-                alert.addButton(withTitle: "Cancel")
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
-            }
             var updated = previous
             updated.responseStatus = status
             if var attendees = updated.attendees, let index = attendees.firstIndex(where: \.isSelf) {
                 attendees[index].responseStatus = status
                 updated.attendees = attendees
             }
-            let next = neighbor(of: .event(event.id))
             guard save(event: updated, original: previous) else { return }
-            if status == "declined" {
-                didRemove(event, selecting: next)
-            }
         }
         switch status {
         case "accepted": showGhost("RSVP: Yes")
@@ -420,8 +406,7 @@ extension AppModel {
         scheduleSync()
     }
 
-    /// The store's copy of the event (the row a view holds may be a moment old, and a declined
-    /// event leaves the calendar while staying in the store).
+    /// The store's copy of the event (the row a view holds may be a moment old).
     func storedVersion(of event: CalendarEvent) -> CalendarEvent {
         (try? database?.event(id: event.id)) ?? event
     }

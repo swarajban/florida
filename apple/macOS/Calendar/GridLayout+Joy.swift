@@ -11,6 +11,8 @@ struct LayoutTransition: Equatable {
         let columnCount: Int
         let startMinute: Int
         let endMinute: Int
+        var widthFraction: Double = 1
+        var leadingFraction: Double = 0
     }
 
     let from: [String: Slot]
@@ -124,7 +126,8 @@ extension GridLayout {
         for block in blocksByDay.joined() where block.isTask {
             slots[block.slotKey] = LayoutTransition.Slot(
                 dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-                startMinute: block.startMinute, endMinute: block.endMinute)
+                startMinute: block.startMinute, endMinute: block.endMinute,
+                widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
         }
         return slots
     }

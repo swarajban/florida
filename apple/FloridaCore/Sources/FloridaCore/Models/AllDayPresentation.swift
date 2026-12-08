@@ -26,7 +26,7 @@ public enum AllDayPresentation {
     }
 
     public static func isCoworkerOOO(_ event: CalendarEvent, calendarName: String?) -> Bool {
-        guard event.allDay, event.isVisible,
+        guard event.allDay, event.isVisible, !event.isDeclined,
               !(event.blocksDay ?? event.autoBlocksDay ?? event.isOutOfOffice) else { return false }
         let reason = event.blockingReason?.lowercased() ?? ""
         guard !reason.hasPrefix("your ") else { return false }

@@ -138,6 +138,8 @@ import Testing
         variants.append(changed)
         changed = event
         changed.responseStatus = "declined"
+        #expect(changed.isVisible && changed.isDeclined)
+        #expect(!Availability.eventBlocksTime(changed))
         variants.append(changed)
         changed = event
         changed.transparency = "transparent"

@@ -91,20 +91,28 @@ private struct AllDayBar: View {
                     .accessibilityIdentifier("event-jump-\(block.id)")
                     .accessibilityValue(jumpLabel.uppercased())
             }
+            if block.isDeclined {
+                Image(systemName: DeclinedInviteStyle.symbol)
+                    .font(.caption2)
+                    .foregroundStyle(DeclinedInviteStyle.ink)
+                    .accessibilityHidden(true)
+            }
             Text(block.title)
                 .font(.caption)
-                .foregroundStyle(FloridaStyle.ink.opacity(opacity))
+                .foregroundStyle(block.isDeclined ? DeclinedInviteStyle.ink : FloridaStyle.ink.opacity(opacity))
                 .lineLimit(1)
         }
         .padding(.leading, jumpLabel == nil ? 6 : 2)
         .padding(.trailing, 6)
         .frame(width: frame.width, height: frame.height, alignment: .leading)
-        .background(block.tint.opacity(0.12 * opacity), in: shape)
-        .overlay(shape.strokeBorder(block.tint.opacity(0.4 * opacity), lineWidth: 1))
+        .background(block.tint.opacity(block.isDeclined ? DeclinedInviteStyle.fillOpacity : 0.12 * opacity), in: shape)
+        .overlay(shape.strokeBorder(block.tint.opacity(block.isDeclined ? 0 : 0.4 * opacity), lineWidth: 1))
+        .declinedInviteOutline(block.isDeclined, radius: 4)
         .overlay(shape.strokeBorder(FloridaStyle.ink, lineWidth: isSelected ? 2 : 0))
         .offset(x: frame.minX, y: frame.minY)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("all-day-row-\(block.id)")
         .accessibilityLabel(isSelected ? "Selected event, \(block.title)" : "Event, \(block.title)")
+        .accessibilityValue(block.isDeclined ? "Declined" : "")
     }
 }

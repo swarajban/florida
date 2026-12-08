@@ -62,6 +62,31 @@ import Testing
         #expect(result["b"]?.columnCount == 2)
     }
 
+    @Test func declinedInvitesLeaveTheTaskInThePrimaryLane() throws {
+        let items = [
+            item("declined-a", (9, 0), (10, 0)),
+            item("declined-b", (9, 15), (10, 0)),
+            item("task", (9, 15), (10, 0)),
+            item("later", (10, 0), (11, 0)),
+        ]
+        let result = DayLayout.layered(items, declined: ["declined-a", "declined-b"], lanes: ["task": 0],
+                                       day: day, calendar: calendar)
+        let task = try #require(result.first { $0.id == "task" })
+        let invite = try #require(result.first { $0.id == "declined-a" })
+        #expect(task.column == 0 && task.columnCount == 1)
+        #expect(task.widthFraction > 0.75 && task.widthFraction == invite.leadingFraction)
+        #expect(invite.columnCount == 2)
+        #expect(result.last?.widthFraction == 1)
+    }
+
+    @Test func decliningAndAcceptingRestoresOrdinaryCollisionLayout() {
+        let items = [item("task", (9, 0), (10, 0)), item("invite", (9, 0), (10, 0))]
+        let accepted = DayLayout.layered(items, declined: [], lanes: [:], day: day, calendar: calendar)
+        #expect(accepted == DayLayout.layout(items, day: day, calendar: calendar))
+        let declined = DayLayout.layered(items, declined: ["invite"], lanes: [:], day: day, calendar: calendar)
+        #expect(declined.allSatisfy { $0.columnCount == 1 })
+    }
+
     @Test func chainedOverlapsShareAClusterAndReuseColumns() {
         // A(9–10:30), B(10–11), C(10:45–12): A and C never overlap but are linked through B.
         let result = frames([item("a", (9, 0), (10, 30)), item("b", (10, 0), (11, 0)), item("c", (10, 45), (12, 0))])

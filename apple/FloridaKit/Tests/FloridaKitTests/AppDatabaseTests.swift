@@ -359,7 +359,7 @@ import Testing
             cursor: "c",
             events: [
                 Fixtures.event(id: "in", start: "2026-11-09T10:00:00Z", end: "2026-11-09T11:00:00Z"),
-                Fixtures.event(id: "declined", start: "2026-11-09T10:00:00Z", end: "2026-11-09T11:00:00Z", responseStatus: "declined"),
+                Fixtures.event(id: "declined", start: "2026-11-09T10:30:00Z", end: "2026-11-09T11:00:00Z", responseStatus: "declined"),
                 Fixtures.event(id: "cancelled", start: "2026-11-09T10:00:00Z", end: "2026-11-09T11:00:00Z", status: "cancelled"),
                 Fixtures.event(id: "unselected", calendarId: "hidden", start: "2026-11-09T10:00:00Z", end: "2026-11-09T11:00:00Z"),
                 Fixtures.event(id: "no-response", start: "2026-11-09T12:00:00Z", end: "2026-11-09T13:00:00Z", responseStatus: nil),
@@ -375,7 +375,25 @@ import Testing
             calendars: [Fixtures.calendar(id: "cal", selected: true), Fixtures.calendar(id: "hidden", selected: false)]))
 
         let day = Fixtures.instant("2026-11-09T00:00:00Z")..<Fixtures.instant("2026-11-10T00:00:00Z")
-        #expect(try db.events(in: day, calendar: Fixtures.utc).map(\.id) == ["straddles", "allday", "in", "no-response"])
+        #expect(try db.events(in: day, calendar: Fixtures.utc).map(\.id) == ["straddles", "allday", "in", "declined", "no-response"])
+    }
+
+    @Test func changingRSVPKeepsTheEventVisibleAndChangesAvailabilityLocally() throws {
+        let db = try AppDatabase.inMemory()
+        let event = Fixtures.event(id: "invite", start: "2026-11-09T10:00:00Z", end: "2026-11-09T11:00:00Z")
+        try db.apply(SyncResponse(cursor: "c", events: [event], calendars: [Fixtures.calendar(id: "cal", selected: true)]))
+        let range = Fixtures.instant("2026-11-09T00:00:00Z")..<Fixtures.instant("2026-11-10T00:00:00Z")
+
+        var original = try #require(db.events(in: range, calendar: Fixtures.utc).first)
+        for response in ["declined", "accepted"] {
+            var changed = original
+            changed.responseStatus = response
+            try db.saveEvent(changed, original: original)
+            let updated = try #require(db.events(in: range, calendar: Fixtures.utc).first)
+            #expect(updated.id == event.id && updated.responseStatus == response)
+            #expect(Availability.eventBlocksTime(updated) == (response == "accepted"))
+            original = updated
+        }
     }
 
     /// Stored all-day dates are UTC midnights. Pacific is behind UTC (Nov 10 00:00Z is Nov 9 16:00
