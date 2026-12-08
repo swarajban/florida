@@ -112,6 +112,9 @@ struct EventDetailView: View {
             }
             if model.canRespond(to: event) {
                 responseButtons
+                if let note = EventEdit.rsvpNotification(for: event) {
+                    EventNotificationNote(text: note)
+                }
             } else if let rsvp = Self.rsvpText(event.responseStatus) {
                 Label(rsvp, systemImage: EventAttendeeList.symbol(for: event.responseStatus ?? ""))
                     .font(.callout)

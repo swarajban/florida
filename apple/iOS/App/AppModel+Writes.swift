@@ -122,6 +122,13 @@ extension AppModel {
     /// pushed tombstone does: its version from before the delete is saved back, live.
     func undo(_ toast: Toast) {
         dismissToast()
+        if let series = toast.seriesUndo {
+            var restored = false
+            guard write({ restored = try $0.undoEventSeriesEdit(series) }) else { return }
+            showToast(Toast(message: restored ? "Undid series changes" : "Already changed since; nothing to undo.",
+                            systemImage: "arrow.uturn.backward.circle", style: .info))
+            return
+        }
         guard let undo = toast.undo else { return }
         let current: TaskItem?
         do {

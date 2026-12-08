@@ -1380,8 +1380,40 @@ describe('calendar event writes', () => {
 
     // These instances fill the days around `start`; later tests read those days' free time.
     afterAll(async () => {
-      await db.delete(events).where(inArray(events.recurringEventId, ['g-daily', 'g-other', 'g-weekly', 'g-fixed', 'g-moved']))
+      await db.delete(events).where(inArray(events.recurringEventId, ['g-daily', 'g-other', 'g-weekly', 'g-fixed', 'g-moved', 'g-edit']))
       await db.delete(events).where(eq(events.id, 'ev-single'))
+    })
+
+    it('sends selected series edits in one master patch and reconciles every held instance', async () => {
+      const series = 'g-edit'
+      const first = instance(series, 'g-edit_a', 0)
+      const second = instance(series, 'g-edit_b', 7)
+      await hold(series, { 'ev-edit-a': first, 'ev-edit-b': second })
+      const owner = { email: 'owner@example.com', organizer: true, self: true, responseStatus: 'accepted' }
+      const existing = { email: 'guest@example.com', responseStatus: 'tentative' }
+      fake.googleEvents.set(series, { ...master(series), location: 'Old room', attendees: [owner, existing] })
+      const attendees = [owner, existing, { email: 'new@example.com' }]
+      fake.instancesAfterPatch.set(series, [first, second].map(e => ({
+        ...e, summary: 'Design review', description: 'Bring sketches', location: 'Old room', attendees,
+      })))
+      const body = {
+        ...moveTo(0, 600), summary: 'Design review', description: 'Bring sketches',
+        location: 'Occurrence-only room', responseStatus: 'declined',
+        attendees: [existing, { email: 'new@example.com' }],
+        seriesFields: ['summary', 'description', 'attendees'],
+      }
+      const send = () => api('/api/events/ev-edit-a', { method: 'PUT', json: body })
+      const sent = fake.eventWrites.length
+      expect((await send()).status).toBe(200)
+      expect(fake.eventWrites.slice(sent)).toEqual([{
+        method: 'patch', calendarId: 'ev@example.com', googleId: series,
+        body: { summary: 'Design review', description: 'Bring sketches', attendees },
+      }])
+      const refreshed = await rows(['ev-edit-a', 'ev-edit-b'])
+      expect(refreshed.get('ev-edit-a')).toMatchObject({ summary: 'Design review', responseStatus: 'accepted' })
+      expect(refreshed.get('ev-edit-b')).toMatchObject({ summary: 'Design review', location: 'Old room', description: 'Bring sketches' })
+      expect((await send()).status).toBe(200)
+      expect(fake.eventWrites).toHaveLength(sent + 1)
     })
 
     it('moves the whole series to the new time of day, once, and keeps the id the client wrote to', async () => {

@@ -37,6 +37,11 @@ public struct EventGuestEntry: Equatable, Sendable {
         add(email)
     }
 
+    public func previewWrite(isNew: Bool) -> [EventAttendeeWrite]? {
+        var entry = self
+        return entry.write(isNew: isNew)
+    }
+
     public mutating func write(isNew: Bool, parsed: [String] = []) -> [EventAttendeeWrite]? {
         commitInput()
         let result = combined(parsed: parsed)

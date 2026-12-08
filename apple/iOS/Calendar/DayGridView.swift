@@ -29,6 +29,7 @@ struct DayGridView: View {
     @State private var layout = DayGridLayout()
     @State private var hourLabels = HourLabels.make(calendar: .autoupdatingCurrent)
     @State private var drag: BlockDrag?
+    @State private var eventDrop: EventDrop?
     /// The suggestion whose block was tapped; its dialog offers to take it.
     @State private var takingSuggestion: OptionalPicks.Pick?
     @State private var position = ScrollPosition(idType: Int.self, y: DayGridView.initialY)
@@ -75,6 +76,19 @@ struct DayGridView: View {
             .clipped()
         }
         .background(FloridaStyle.paper)
+        .confirmationDialog(
+            eventDrop?.repeats == true ? "Move repeating event?" : "Move this event?",
+            isPresented: Binding(get: { eventDrop != nil }, set: { if !$0 { eventDrop = nil } }),
+            titleVisibility: .visible, presenting: eventDrop
+        ) { drop in
+            Button(drop.repeats ? "This Event" : "Move Event") { move(drop) }
+            if drop.repeats, drop.restriction == nil {
+                Button("All Events") { move(drop, series: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { drop in
+            Text([drop.restriction, drop.notification].compactMap { $0 }.joined(separator: "\n\n"))
+        }
         .onAppear {
             carouselStart = days.first
             observeDays()
@@ -434,11 +448,40 @@ struct DayGridView: View {
         case .task(let scheduled):
             model.pin(scheduled.task, at: current.start)
         case .event(let event):
-            if model.canEdit(event), model.reschedule(event, start: current.start, end: current.end) {
-                rebuildLayout(inputs)
+            guard model.canEdit(event) else { return }
+            let live = model.storedVersion(of: event)
+            guard live.startAt == event.startAt, live.endAt == event.endAt, live.deletedAt == nil else { return }
+            var edited = live
+            edited.startAt = current.start
+            edited.endAt = current.end
+            let edit = EventEdit(original: live, draft: edited)
+            guard !edit.fields.isEmpty else { return }
+            let drop = EventDrop(event: live, start: current.start, end: current.end,
+                                 restriction: edit.seriesRestriction(from: live, calendar: model.calendar),
+                                 notification: edit.notification(for: live, action: .moving))
+            if drop.repeats || drop.notification != nil {
+                eventDrop = drop
+            } else {
+                move(drop)
             }
         case .ghost, .suggestion, .plan, .catchUp:
             break
+        }
+    }
+
+    private struct EventDrop {
+        let event: CalendarEvent
+        let start: Date
+        let end: Date
+        let restriction: String?
+        let notification: String?
+        var repeats: Bool { event.recurringEventId != nil }
+    }
+
+    private func move(_ drop: EventDrop, series: Bool = false) {
+        eventDrop = nil
+        if model.reschedule(drop.event, start: drop.start, end: drop.end, series: series) {
+            rebuildLayout(inputs)
         }
     }
 

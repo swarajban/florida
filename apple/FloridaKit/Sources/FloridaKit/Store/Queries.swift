@@ -321,6 +321,8 @@ extension AppDatabase {
         case eventNotAllDay(id: String)
         case taskNoLongerOpen
         case eventNoLongerExists
+        case unsupportedSeriesEdit
+        case seriesEditPending
         case projectNoLongerExists
         case taskAlreadyRestored
         case taskNoLongerExists
@@ -331,6 +333,8 @@ extension AppDatabase {
             case .eventNotAllDay(let id): "Event \(id) is not an all-day event."
             case .taskNoLongerOpen: "This task was deleted or completed elsewhere. Your changes were not saved."
             case .eventNoLongerExists: "This event was deleted elsewhere. Your changes were not saved."
+            case .unsupportedSeriesEdit: "These changes can’t be applied to the whole series."
+            case .seriesEditPending: "An event change is still waiting to sync. Try again after it syncs."
             case .projectNoLongerExists: "This project was deleted elsewhere. Your changes were not saved."
             case .taskAlreadyRestored: "This task has already been restored or changed elsewhere."
             case .taskNoLongerExists: "This task was deleted elsewhere. Your changes were not saved."
@@ -589,6 +593,7 @@ extension AppDatabase {
         guard let initial = EventWrite(event) else { throw WriteError.eventWithoutTimes(id: event.id) }
         var write = initial
         if let stored = try CalendarEvent.fetchOne(db, key: event.id) {
+            try Self.requireNoQueuedSeriesEdit(db, event: stored)
             event.attendees = stored.attendees
             event.blocksDay = stored.blocksDay
             write.blocksDay = stored.blocksDay
@@ -642,6 +647,7 @@ extension AppDatabase {
               let oldEnd = instance.endAt, oldEnd > oldStart, end > start,
               instance.deletedAt == nil, instance.status != "cancelled"
         else { throw WriteError.eventWithoutTimes(id: instanceId) }
+        try Self.requireNoQueuedSeriesEdit(db, event: instance)
         let shift = start.timeIntervalSince(oldStart)
         let length = end.timeIntervalSince(start)
         var snapshots = try Self.seriesMoveTimes(db, id: instanceId)
@@ -683,6 +689,7 @@ extension AppDatabase {
     /// queues a `delete`, replacing any queued `put`.
     public func deleteEvent(id: String, now: Date = Date()) throws {
         try writer.write { db in
+            if let event = try CalendarEvent.fetchOne(db, key: id) { try Self.requireNoQueuedSeriesEdit(db, event: event) }
             try Self.restoreSeriesMove(db, id: id)
             try db.execute(sql: "UPDATE event SET deletedAt = ?, updatedAt = ? WHERE id = ?", arguments: [now, now, id])
             try Self.enqueue(db, entity: .event, id: id, op: .delete, body: nil, now: now)
@@ -893,7 +900,8 @@ extension AppDatabase {
                     try item.save(db)
                 }
             }
-            for event in response.events where !pending.contains(.init(entity: .event, id: event.id)) {
+            let editingSeriesMembers = try Self.queuedSeriesEditMemberIDs(db)
+            for event in response.events where !pending.contains(.init(entity: .event, id: event.id)) && !editingSeriesMembers.contains(event.id) {
                 if event.deletedAt != nil {
                     try CalendarEvent.deleteOne(db, id: event.id)
                 } else {
@@ -1087,13 +1095,17 @@ extension AppDatabase {
 
     public func removePendingWrite(seq: Int64) throws {
         try writer.write { db in
-            if let write = try PendingWrite.fetchOne(db, key: seq) {
-                if write.entity == .event { try Self.restoreSeriesMove(db, id: write.entityId) }
+            let write = try PendingWrite.fetchOne(db, key: seq)
+            _ = try PendingWrite.deleteOne(db, key: seq)
+            if let write {
+                if write.entity == .event {
+                    try Self.restoreSeriesMove(db, id: write.entityId)
+                    try Self.restoreSeriesEdit(db, id: write.entityId)
+                }
                 if write.entity == .category, write.op == .delete {
                     try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
                 }
             }
-            _ = try PendingWrite.deleteOne(db, key: seq)
         }
     }
 
@@ -1138,6 +1150,7 @@ extension AppDatabase {
             try db.execute(sql: "DELETE FROM syncState WHERE key = ?", arguments: ["creation-delete:\(write.entity.rawValue):\(write.entityId)"])
             if write.entity == .event {
                 try Self.restoreSeriesMove(db, id: write.entityId)
+                try Self.restoreSeriesEdit(db, id: write.entityId)
             }
             switch serverCopy {
             case .live(let row):
@@ -1235,6 +1248,7 @@ extension AppDatabase {
                 try db.execute(sql: "DELETE FROM syncState WHERE key = ?", arguments: ["creation-delete:\(write.entity.rawValue):\(write.entityId)"])
                 if write.entity == .event {
                     try Self.clearSeriesMove(db, id: write.entityId)
+                    try Self.clearSeriesEdit(db, id: write.entityId)
                 }
                 if let record {
                     if write.entity == .task || write.entity == .project {

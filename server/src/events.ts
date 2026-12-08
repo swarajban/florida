@@ -62,6 +62,7 @@ export const eventBody = z
      * does not repeat, only this event changes.
      */
     scope: z.enum(['instance', 'series']).nullish(),
+    seriesFields: z.array(z.enum(['summary', 'location', 'description', 'timing', 'attendees'])).min(1).max(5).optional(),
   })
   .refine((b) => new Date(b.endAt) > new Date(b.startAt), { message: 'endAt must be after startAt', path: ['endAt'] })
   .refine((b) => !b.allDay || (isUtcMidnight(b.startAt) && isUtcMidnight(b.endAt)), {
@@ -191,6 +192,7 @@ async function updateEvent(
   now: Date,
 ): Promise<EventRow> {
   const seriesId = body.scope === 'series' ? current.recurringEventId : null
+  if (body.seriesFields !== undefined && seriesId === null) throw badRequest('event is not part of a series')
   if (body.calendarId !== current.calendarId) throw badRequest('moving an event to another calendar is not supported')
   if (body.attendees === undefined && body.blocksDay !== undefined && current.allDay && seriesId === null && Object.keys(changedFields(current, body)).length === 0
     && (body.responseStatus == null || body.responseStatus === current.responseStatus)) {
@@ -199,6 +201,11 @@ async function updateEvent(
   let moved = false
   try {
     const calendar = await writableCalendar(db, current.calendarId)
+    if (seriesId !== null && body.seriesFields !== undefined) {
+      const result = await moveSeries(db, sync, calendar, current, seriesId, body, now)
+      moved = result.deletedAt === null
+      return result
+    }
     // The times of a series move go to the series; this instance is patched for what else changed.
     const stored = await updateInstance(db, sync, calendar, current, body, now, seriesId === null)
     if (seriesId === null || stored.deletedAt !== null) return stored
@@ -240,29 +247,9 @@ async function updateInstance(
       // from Google's current copy, not ours, which may be behind: a stale list would drop guests.
       const live = await sync.getEvent(calendar, current.googleId)
       const attendees = live.attendees ?? []
-      if (rsvp !== null && !attendees.some((a) => a.self === true)) {
-        throw badRequest('cannot respond to an event this account is not a guest of')
-      }
-      const requested = body.attendees === undefined ? undefined : new Map(body.attendees.map((a) => [a.email, a]))
-      const merged = attendees.flatMap((a) => {
-        const key = a.email?.trim().toLowerCase()
-        const desired = key === undefined ? undefined : requested?.get(key)
-        if (requested !== undefined && desired === undefined && !a.self && !a.organizer) return []
-        if (key !== undefined) requested?.delete(key)
-        return [{ ...a,
-          ...(desired?.displayName?.trim() ? { displayName: desired.displayName.trim() } : {}),
-          ...(desired !== undefined && 'optional' in desired && desired.optional !== undefined ? { optional: desired.optional } : {}),
-          ...(a.self && rsvp !== null ? { responseStatus: rsvp } : {}),
-        }]
-      })
-      for (const desired of requested?.values() ?? []) {
-        merged.push({ email: desired.email,
-          ...('displayName' in desired && desired.displayName?.trim() ? { displayName: desired.displayName.trim() } : {}),
-          ...('optional' in desired && desired.optional ? { optional: true } : {}),
-        })
-      }
       updated = live
-      if (JSON.stringify(merged) !== JSON.stringify(attendees)) patch.attendees = merged
+      const changed = changedAttendees(attendees, body.attendees, rsvp)
+      if (changed !== undefined) patch.attendees = changed
     }
     if (Object.keys(patch).length > 0) updated = await sync.updateEvent(calendar, current.googleId, patch)
   } catch (err) {
@@ -287,6 +274,31 @@ async function updateInstance(
   return row
 }
 
+function changedAttendees(attendees: NonNullable<GoogleEvent['attendees']>, desired: EventBody['attendees'], rsvp: string | null) {
+  if (rsvp !== null && !attendees.some((a) => a.self === true)) {
+    throw badRequest('cannot respond to an event this account is not a guest of')
+  }
+  const requested = desired === undefined ? undefined : new Map(desired.map((a) => [a.email, a]))
+  const merged = attendees.flatMap((a) => {
+    const key = a.email?.trim().toLowerCase()
+    const guest = key === undefined ? undefined : requested?.get(key)
+    if (requested !== undefined && guest === undefined && !a.self && !a.organizer) return []
+    if (key !== undefined) requested?.delete(key)
+    return [{ ...a,
+      ...(guest?.displayName?.trim() ? { displayName: guest.displayName.trim() } : {}),
+      ...(guest?.optional !== undefined && guest.optional !== (a.optional ?? false) ? { optional: guest.optional } : {}),
+      ...(a.self && rsvp !== null ? { responseStatus: rsvp } : {}),
+    }]
+  })
+  for (const guest of requested?.values() ?? []) {
+    merged.push({ email: guest.email,
+      ...(guest.displayName?.trim() ? { displayName: guest.displayName.trim() } : {}),
+      ...(guest.optional ? { optional: true } : {}),
+    })
+  }
+  return JSON.stringify(merged) === JSON.stringify(attendees) ? undefined : merged
+}
+
 /**
  * Moves a recurring event as a whole: its master takes the time of day of `body.startAt`, read in
  * the zone the series repeats in, and the length of the body, and keeps its date. The target is
@@ -309,33 +321,44 @@ async function moveSeries(
   body: EventBody,
   now: Date,
 ): Promise<EventRow> {
-  if (body.allDay) throw badRequest('an all-day series cannot be moved as a whole')
   try {
     const master = await sync.getEvent(calendar, seriesId)
-    const zone = master.start?.timeZone
-    if (master.start?.dateTime === undefined || master.end?.dateTime === undefined || zone === undefined) {
-      throw badRequest('only a timed recurring event can be moved as a whole')
-    }
-    const from = new Date(master.start.dateTime).getTime()
-    const length = new Date(master.end.dateTime).getTime() - from
+    const patch: GoogleEventWrite = {}
+    const fields = body.seriesFields
     const target = new Date(body.startAt).getTime()
-    const targetLength = new Date(body.endAt).getTime() - target
-    if (current.startAt === null || dayNumber(localDate(target, zone)) !== dayNumber(localDate(current.startAt.getTime(), zone))) {
-      throw badRequest(`a recurring event can only be moved as a whole within its day in ${zone}`)
+    if (fields?.includes('summary') && body.summary !== (master.summary ?? '')) patch.summary = body.summary
+    if (fields?.includes('location') && (body.location ?? null) !== (master.location ?? null)) patch.location = body.location ?? null
+    if (fields?.includes('description') && (body.description ?? null) !== (master.description ?? null)) patch.description = body.description ?? null
+    if (fields?.includes('attendees')) {
+      if (body.attendees === undefined) throw badRequest('attendees required for a series guest edit')
+      const changed = changedAttendees(master.attendees ?? [], body.attendees, null)
+      if (changed !== undefined) patch.attendees = changed
     }
-    const time = localParts(target, zone)
-    const start = zonedToUtc(localDate(from, zone), time.hour * 60 + time.minute + time.second / 60, zone)
-    if (start !== from || targetLength !== length) {
-      const { instances } = await readSeries(db, sync, calendar, seriesId, now)
-      const upcoming = (e: GoogleEvent) => e.start?.dateTime !== undefined && new Date(e.start.dateTime) >= now
-      if (instances.some((e) => (e.id === current.googleId || upcoming(e)) && movedAlone(e, length))) {
-        throw badRequest('this series has an event that was moved on its own; move the series in Google Calendar')
+    if (fields === undefined || fields.includes('timing')) {
+      if (body.allDay) throw badRequest('an all-day series cannot be moved as a whole')
+      const zone = master.start?.timeZone
+      if (master.start?.dateTime === undefined || master.end?.dateTime === undefined || zone === undefined) {
+        throw badRequest('only a timed recurring event can be moved as a whole')
       }
-      await sync.updateEvent(calendar, seriesId, {
-        start: { dateTime: new Date(start).toISOString(), timeZone: zone },
-        end: { dateTime: new Date(start + targetLength).toISOString(), timeZone: master.end.timeZone ?? zone },
-      })
+      const from = new Date(master.start.dateTime).getTime()
+      const length = new Date(master.end.dateTime).getTime() - from
+      const targetLength = new Date(body.endAt).getTime() - target
+      if (current.startAt === null || dayNumber(localDate(target, zone)) !== dayNumber(localDate(current.startAt.getTime(), zone))) {
+        throw badRequest(`a recurring event can only be moved as a whole within its day in ${zone}`)
+      }
+      const time = localParts(target, zone)
+      const start = zonedToUtc(localDate(from, zone), time.hour * 60 + time.minute + time.second / 60, zone)
+      if (start !== from || targetLength !== length) {
+        const { instances } = await readSeries(db, sync, calendar, seriesId, now)
+        const upcoming = (e: GoogleEvent) => e.start?.dateTime !== undefined && new Date(e.start.dateTime) >= now
+        if (instances.some((e) => (e.id === current.googleId || upcoming(e)) && movedAlone(e, length))) {
+          throw badRequest('this series has an event that was moved on its own; move the series in Google Calendar')
+        }
+        patch.start = { dateTime: new Date(start).toISOString(), timeZone: zone }
+        patch.end = { dateTime: new Date(start + targetLength).toISOString(), timeZone: master.end.timeZone ?? zone }
+      }
     }
+    if (Object.keys(patch).length > 0) await sync.updateEvent(calendar, seriesId, patch)
     return await storeSeries(db, sync, calendar, current, seriesId, target, now)
   } catch (err) {
     if (!isGone(err)) throw err

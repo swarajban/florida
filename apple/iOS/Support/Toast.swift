@@ -14,6 +14,7 @@ struct Toast: Identifiable, Equatable {
     var style: Style
     /// What Undo puts back; no Undo button when nil.
     var undo: TaskUndo?
+    var seriesUndo: AppDatabase.SeriesEditMutation?
     /// Ghost blocks the action added, which Undo removes.
     var ghostIds: [String] = []
 }

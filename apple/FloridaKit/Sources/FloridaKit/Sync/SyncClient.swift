@@ -132,7 +132,9 @@ public actor SyncClient {
                         continue
                     }
                 }
-                guard let seq = entry.seq, let write = try database.pendingWrite(seq: seq) else { continue }
+                guard let seq = entry.seq,
+                      let write = try (entry.entity == .event
+                        ? database.nextEventWriteForPush(seq: seq) : database.pendingWrite(seq: seq)) else { continue }
                 if let project = write.namedProjectId, projectsLeftQueued.contains(project) {
                     continue
                 }

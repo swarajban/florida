@@ -94,7 +94,8 @@ struct RootView: View {
             .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) { model.eventToDelete = nil }
         } message: { event in
-            Text("\(AppModel.quoted(AppModel.title(of: event))) is deleted from Google Calendar too. This cannot be undone.")
+            let detail = "\(AppModel.quoted(AppModel.title(of: event))) is removed from this calendar. This cannot be undone."
+            Text([detail, EventEdit.notification(for: event, action: .deleting)].compactMap { $0 }.joined(separator: "\n\n"))
         }
         .confirmationDialog(
             model.eventMove.map(model.moveQuestion) ?? "Move this event?",

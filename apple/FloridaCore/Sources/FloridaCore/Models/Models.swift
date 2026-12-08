@@ -1445,6 +1445,7 @@ public struct EventWrite: Codable, Hashable, Sendable {
     public var recurrence: EventRecurrence?
     /// Nil, which the JSON omits, moves the instance alone.
     public var scope: Scope?
+    public var seriesFields: [EventEdit.Field]?
     public var blocksDay: Bool?
     public var attendees: [EventAttendeeWrite]?
 
@@ -1495,6 +1496,7 @@ public struct EventWrite: Codable, Hashable, Sendable {
         try container.encodeIfPresent(responseStatus, forKey: .responseStatus)
         try container.encodeIfPresent(recurrence, forKey: .recurrence)
         try container.encodeIfPresent(scope, forKey: .scope)
+        try container.encodeIfPresent(seriesFields, forKey: .seriesFields)
         try container.encode(blocksDay, forKey: .blocksDay)
         try container.encodeIfPresent(attendees, forKey: .attendees)
     }
