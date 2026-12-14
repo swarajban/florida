@@ -33,6 +33,7 @@ struct GridLayout {
         let kind: Kind
         let dayIndex: Int
         let frame: LayoutFrame<String>
+        var columnCount: Int { frame.columnCount }
         var startMinute: Int { frame.startMinute }
         var endMinute: Int { frame.endMinute }
         let start: Date
