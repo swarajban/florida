@@ -267,6 +267,9 @@ struct DayGridView: View {
                 calendar: model.calendar, pinnedGutterX: pinnedGutterX,
                 viewportWidth: Self.gutterWidth + CGFloat(dayCount) * geometry.columnWidth)
                 .contentShape(Rectangle())
+                .gesture(GridCreateHoldGesture { point in
+                    create(at: point, geometry: geometry, days: days)
+                })
                 .onTapGesture(coordinateSpace: .local) { point in
                     create(at: CGPoint(x: point.x + pinnedGutterX, y: point.y), geometry: geometry, days: days)
                 }

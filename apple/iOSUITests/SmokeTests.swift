@@ -1081,6 +1081,58 @@ final class SmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testHoldEmptyGridOpensOneEventComposer() throws {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 12)))
+        let start = now.addingTimeInterval(2 * 60 * 60)
+        let expected = start.formatted(date: .omitted, time: .shortened)
+        addTeardownBlock { @MainActor [self] in
+            capture(XCUIApplication(), "event-grid-hold-final")
+        }
+
+        for (mode, title) in [("day", "Day"), ("threeDays", "3 Days")] {
+            let app = launch(appearance: "dark", mode: mode, demoNow: now)
+            let hours = app.scrollViews["day-grid-hours"]
+            let ready = hours.waitForExistence(timeout: 5)
+            let viewport = hours.frame.intersection(app.frame)
+            guard ready, !viewport.isNull, viewport.height > 140 else {
+                captureFailure(app, "event-grid-hold-\(mode)-viewport")
+                XCTFail("Expected a visible hour grid: mode=\(mode) frame=\(viewport)")
+                return
+            }
+
+            let point = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: viewport.midX - app.frame.minX, dy: viewport.minY - app.frame.minY + 120))
+            if mode == "day" {
+                point.press(forDuration: 0.6)
+            } else {
+                point.press(forDuration: 0.6, thenDragTo: point.withOffset(CGVector(dx: 0, dy: 18)),
+                            withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+
+            let composers = app.textFields.matching(identifier: "event-quick-add-input")
+            let opened = composers.firstMatch.waitForExistence(timeout: 5)
+            let count = composers.count
+            let time = app.buttons["event-quick-add-time"]
+            let label = time.exists ? time.label : ""
+            guard opened, count == 1, label.hasPrefix(expected) else {
+                captureFailure(app, "event-grid-hold-\(mode)-composer")
+                XCTFail("Expected one composer at \(expected): mode=\(mode) count=\(count) time=\(label) grid=\(viewport)")
+                return
+            }
+            if mode == "threeDays" { capture(app, "event-grid-hold-composer") }
+            app.buttons["Cancel"].tap()
+            let activeMode = app.segmentedControls["agenda-mode"].buttons[title]
+            guard composers.firstMatch.waitForNonExistence(timeout: 5), waitForHittable(activeMode) else {
+                captureFailure(app, "event-grid-hold-\(mode)-cancel")
+                XCTFail("Cancel did not return to the grid: mode=\(mode) count=\(composers.count) mode button=\(activeMode.frame)")
+                return
+            }
+        }
+    }
+
+    @MainActor
     func testDragTimedEventToNextVisibleDay() {
         continueAfterFailure = false
         let calendar = Calendar.current
