@@ -28,6 +28,6 @@ struct EventCaptureSheet: View {
                     })
             }
         }
-        .presentationDetents([.large])
+        .background(FloridaStyle.paper.ignoresSafeArea())
     }
 }

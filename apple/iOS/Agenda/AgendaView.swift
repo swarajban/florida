@@ -118,7 +118,7 @@ struct AgendaView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $newEvent) { event in
+        .fullScreenCover(item: $newEvent) { event in
             EventCaptureSheet(event: event, onDismiss: { newEvent = nil })
         }
         .taskActionSheets(doneForNow: $doneForNowTask)
@@ -279,7 +279,7 @@ struct AgendaView: View {
                 Label("New Task", systemImage: "checkmark.circle")
             }
             Button {
-                newEvent = model.newEventTemplate(start: defaultEventStart)
+                openNewEvent(at: defaultEventStart)
             } label: {
                 Label("New Event", systemImage: "calendar.badge.plus")
             }
@@ -296,6 +296,11 @@ struct AgendaView: View {
         return model.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: model.selectedDay) ?? model.selectedDay
     }
 
+    private func openNewEvent(at start: Date) {
+        guard newEvent == nil else { return }
+        newEvent = model.newEventTemplate(start: start)
+    }
+
     // MARK: - Content
 
     @ViewBuilder
@@ -305,7 +310,7 @@ struct AgendaView: View {
                 dayCount: dayCount, showTasksOnCalendar: showTasksOnCalendar,
                 onSelectEvent: { selectedEvent = $0 },
                 onEditTask: { editingTask = $0 },
-                onCreateAt: { newEvent = model.newEventTemplate(start: $0) },
+                onCreateAt: openNewEvent(at:),
                 onSelectCatchUp: { selectedCatchUp = $0 })
         } else {
             AgendaListCarousel { day, agenda in
