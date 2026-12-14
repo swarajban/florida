@@ -280,6 +280,24 @@ enum DemoData {
             allDayInvite.responseStatus = "declined"
             response.events += [invite, allDayInvite]
         }
+        if UserDefaults.standard.bool(forKey: "uiCalendarOverlapDemo") {
+            response.events = [
+                event("overlap-workshop", personal, "Workshop", at(0, 9), at(0, 15, 30)),
+                event("overlap-sync", work, "Team sync", at(0, 9, 30), at(0, 11), location: "Aspen"),
+                event("overlap-review", work, "Design review", at(0, 9, 45), at(0, 11, 15)),
+                event("overlap-planning", personal, "Planning", at(0, 10), at(0, 11, 30)),
+                event("overlap-intake", work, "Customer intake", at(0, 10, 15), at(0, 11)),
+                event("overlap-handoff", work, "Handoff", at(0, 10, 30), at(0, 11, 30)),
+                event("overlap-check-in", personal, "Check-in", at(0, 13), at(0, 13, 30)),
+                event("overlap-office", work, "Office hours", at(1, 9), at(1, 11)),
+                event("overlap-demo", personal, "Product demo", at(1, 10), at(1, 11, 30)),
+                event("overlap-focus", work, "Focus time", at(2, 9), at(2, 11)),
+                event("overlap-roundup", personal, "Roundup", at(2, 10), at(2, 11, 30)),
+            ]
+            response.placements = []
+            response.optionalPlacements = []
+            response.routineOccurrences = []
+        }
         if UserDefaults.standard.bool(forKey: "uiTaskGroupingDemo") {
             response = taskGroupingResponse(response, now: fixedNow ?? now)
         }

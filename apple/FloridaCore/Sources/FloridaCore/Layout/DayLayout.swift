@@ -24,11 +24,15 @@ public struct LayoutFrame<ID: Hashable & Sendable>: Hashable, Sendable {
     /// x = column / columnCount of the day width.
     public var column: Int
     public var columnCount: Int
+    public var columnSpan: Int = 1
     /// Wall-clock minutes from the start of the day, clamped to [0, 1440].
     public var startMinute: Int
     public var endMinute: Int
     public var widthFraction: Double = 1
     public var leadingFraction: Double = 0
+    fileprivate var cascadeColumn = 0
+    fileprivate var cascadeCount = 1
+    fileprivate var cascadeSpan = 1
 
     public init(id: ID, column: Int, columnCount: Int, startMinute: Int, endMinute: Int) {
         self.id = id
@@ -39,10 +43,33 @@ public struct LayoutFrame<ID: Hashable & Sendable>: Hashable, Sendable {
     }
 
     public var durationMinutes: Int { endMinute - startMinute }
+
+    public func horizontalBounds(in dayWidth: Double, minimumWidth: Double = 0) -> DayLayout.HorizontalBounds {
+        let regionWidth = max(0, dayWidth) * widthFraction
+        let regionStart = max(0, dayWidth) * leadingFraction
+        let count = Double(max(columnCount, 1))
+        let laneWidth = regionWidth / count
+        let cascades = minimumWidth > 0 && count > 1 && laneWidth < minimumWidth + 2
+        let cardWidth = cascades ? min(regionWidth, max(minimumWidth + 2, regionWidth * 0.5)) : laneWidth
+        let step = cascades ? (regionWidth - cardWidth) / Double(max(1, cascadeCount - 1)) : laneWidth
+        let span = cascades ? cascadeSpan : columnSpan
+        let leadingColumn = cascades ? cascadeColumn : column
+        let width = cardWidth + Double(span - 1) * step
+        let inset = min(1, width / 4)
+        return DayLayout.HorizontalBounds(
+            x: regionStart + Double(leadingColumn) * step + inset, width: width - 2 * inset, cascades: cascades)
+    }
 }
 
 public enum DayLayout {
     public static let minutesPerDay = 1440
+    public static let minimumReadableWidth = 44.0
+
+    public struct HorizontalBounds: Equatable, Sendable {
+        public let x: Double
+        public let width: Double
+        public let cascades: Bool
+    }
 
     /// Packs declined invitations independently, reserving a narrow trailing strip only in
     /// clusters where they share time with primary blocks.
@@ -87,7 +114,8 @@ public enum DayLayout {
     /// Assigns columns to overlapping items the way Google Calendar / Fantastical do: items are
     /// sorted by start, then longer first; items that transitively overlap form a cluster; within a
     /// cluster each item takes the lowest column whose last item ended at or before it starts; every
-    /// item in the cluster gets the cluster's column count.
+    /// item in the cluster gets the cluster's column count and spans the columns to its right
+    /// that are empty for its full displayed duration.
     ///
     /// `day` is any instant in the day being laid out (normalized to its local midnight). Minutes
     /// are wall-clock, so on DST days a 9:00 event sits on the 9:00 line. Items crossing midnight are
@@ -132,9 +160,12 @@ public enum DayLayout {
         var columnEnds: [Int] = []
 
         func finishCluster() {
-            for index in clusterFirstIndex..<frames.count {
+            let cluster = clusterFirstIndex..<frames.count
+            for index in cluster {
                 frames[index].columnCount = columnEnds.count
             }
+            assignColumnSpans(&frames, cluster: cluster)
+            assignCascade(&frames, cluster: cluster)
         }
 
         for item in timed {
@@ -161,6 +192,52 @@ public enum DayLayout {
         finishCluster()
 
         return frames
+    }
+
+    static func assignColumnSpans<ID: Hashable & Sendable>(
+        _ frames: inout [LayoutFrame<ID>], cluster: Range<Int>
+    ) {
+        for index in cluster {
+            frames[index].columnSpan = frames[index].columnCount - frames[index].column
+        }
+        for index in cluster {
+            let frame = frames[index]
+            for next in (index + 1)..<cluster.upperBound {
+                guard frames[next].startMinute < frame.endMinute else { break }
+                let distance = frames[next].column - frame.column
+                if distance > 0 {
+                    frames[index].columnSpan = min(frames[index].columnSpan, distance)
+                } else if distance < 0 {
+                    frames[next].columnSpan = min(frames[next].columnSpan, -distance)
+                }
+            }
+        }
+    }
+
+    private static func assignCascade<ID: Hashable & Sendable>(
+        _ frames: inout [LayoutFrame<ID>], cluster: Range<Int>
+    ) {
+        guard cluster.count > 1 else { return }
+        var count = 1
+        for index in cluster {
+            let frame = frames[index]
+            let nextColumn = frame.cascadeColumn + 1
+            for next in (index + 1)..<cluster.upperBound {
+                guard frames[next].startMinute < frame.endMinute else { break }
+                frames[next].cascadeColumn = max(frames[next].cascadeColumn, nextColumn)
+                count = max(count, frames[next].cascadeColumn + 1)
+            }
+        }
+        for index in cluster {
+            let frame = frames[index]
+            var right = count
+            for next in (index + 1)..<cluster.upperBound {
+                guard frames[next].startMinute < frame.endMinute else { break }
+                right = min(right, frames[next].cascadeColumn)
+            }
+            frames[index].cascadeCount = count
+            frames[index].cascadeSpan = right - frame.cascadeColumn
+        }
     }
 
     /// Wall-clock minutes since midnight, clamped to the day.

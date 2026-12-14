@@ -21,6 +21,7 @@ struct DayGridBlockView: View {
     /// Project time: tall enough for the time range under "Project time".
     var showsThirdLine = false
     var showsCompactTimeLine = false
+    var cascades = false
 
     /// What UI tests find a plan block by: "grid-plan-" and the block's id.
     static func planIdentifier(_ plan: PlanBlock) -> String {
@@ -37,8 +38,8 @@ struct DayGridBlockView: View {
         } else if case .catchUp(let catchUp) = block.item {
             catchUpContent
                 .accessibilityIdentifier("grid-catch-up-\(catchUp.id)")
-        } else if case .event(let event) = block.item, block.isDeclined {
-            content.accessibilityIdentifier("grid-declined-\(event.id)")
+        } else if case .event(let event) = block.item {
+            content.accessibilityIdentifier("\(block.isDeclined ? "grid-declined" : "grid-event")-\(event.id)")
         } else if case .task(let task) = block.item {
             content.accessibilityIdentifier("grid-task-\(task.placement.id)")
         } else {
@@ -82,9 +83,10 @@ struct DayGridBlockView: View {
         .padding(.vertical, 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(block.tint.opacity(0.09), in: shape)
-        .overlay { shape.strokeBorder(block.tint.opacity(0.25), lineWidth: 1) }
+        .background { if cascades { shape.fill(FloridaStyle.paper) } }
+        .overlay { shape.strokeBorder(block.tint.opacity(cascades ? 0.65 : 0.25), lineWidth: 1) }
         .clipShape(shape)
-        .opacity(alpha)
+        .opacity(cascades ? 1 : alpha)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(block.title)
         .accessibilityValue(timeText)
@@ -153,7 +155,7 @@ struct DayGridBlockView: View {
         .background {
             // Behind the tint (each `background` goes further back): the lifted copy is opaque
             // over the blocks it passes.
-            if isLifted {
+            if isLifted || cascades {
                 shape.fill(FloridaStyle.paper)
             }
         }
@@ -202,6 +204,7 @@ struct DayGridBlockView: View {
     }
 
     private var strokeOpacity: Double {
+        if cascades { return 0.8 }
         if block.isPlan { return 0.4 * alpha }
         return (block.isEvent ? 0.5 : 0.6) * alpha
     }
