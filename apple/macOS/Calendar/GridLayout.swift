@@ -32,12 +32,9 @@ struct GridLayout {
         let item: ItemID
         let kind: Kind
         let dayIndex: Int
-        let column: Int
-        let columnCount: Int
-        var widthFraction: Double = 1
-        var leadingFraction: Double = 0
-        let startMinute: Int
-        let endMinute: Int
+        let frame: LayoutFrame<String>
+        var startMinute: Int { frame.startMinute }
+        var endMinute: Int { frame.endMinute }
         let start: Date
         let end: Date
         let title: String
@@ -281,9 +278,7 @@ struct GridLayout {
                 guard let source = sources[frame.id] else { return nil }
                 let beside = companions[frame.id] ?? []
                 return Block(
-                    id: frame.id, item: source.item, kind: source.kind, dayIndex: index, column: frame.column,
-                    columnCount: frame.columnCount, widthFraction: frame.widthFraction, leadingFraction: frame.leadingFraction,
-                    startMinute: frame.startMinute, endMinute: frame.endMinute,
+                    id: frame.id, item: source.item, kind: source.kind, dayIndex: index, frame: frame,
                     start: source.start, end: source.end, title: source.title, tint: source.tint,
                     slotKey: source.slotKey, rim: source.rim, companions: beside,
                     alongside: beside.isEmpty ? nil : PlanText.alongside(beside),

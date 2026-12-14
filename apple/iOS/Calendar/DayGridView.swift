@@ -273,13 +273,14 @@ struct DayGridView: View {
                 .offset(x: pinnedGutterX)
             ZStack(alignment: .topLeading) {
                 ForEach(layout.blocks) { block in
-                    let rect = geometry.rect(for: block)
+                    let (rect, cascades) = geometry.placement(for: block)
                     let hitLeft = max(0, pinnedGutterX + geometry.gutterWidth - rect.minX)
                     DayGridBlockView(
                         block: block, timeText: block.timeText, showsTime: rect.height >= geometry.timeTextHeight,
                         isPast: block.end <= now, showsSymbol: rect.width >= Self.planSymbolWidth,
                         showsThirdLine: rect.height >= geometry.timeTextHeight * 2,
-                        showsCompactTimeLine: rect.height >= geometry.timeTextHeight * 0.8)
+                        showsCompactTimeLine: rect.height >= geometry.timeTextHeight * 0.8,
+                        cascades: cascades)
                         .frame(width: rect.width, height: rect.height)
                         // Clip each block's hit area too; empty slots still belong to the canvas.
                         .contentShape(Path(CGRect(

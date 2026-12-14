@@ -7,12 +7,7 @@ import SwiftUI
 struct LayoutTransition: Equatable {
     struct Slot: Equatable {
         let dayIndex: Int
-        let column: Int
-        let columnCount: Int
-        let startMinute: Int
-        let endMinute: Int
-        var widthFraction: Double = 1
-        var leadingFraction: Double = 0
+        let frame: LayoutFrame<String>
     }
 
     let from: [String: Slot]
@@ -125,9 +120,7 @@ extension GridLayout {
         var slots: [String: LayoutTransition.Slot] = [:]
         for block in blocksByDay.joined() where block.isTask {
             slots[block.slotKey] = LayoutTransition.Slot(
-                dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-                startMinute: block.startMinute, endMinute: block.endMinute,
-                widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
+                dayIndex: block.dayIndex, frame: block.frame)
         }
         return slots
     }

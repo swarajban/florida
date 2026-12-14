@@ -25,13 +25,9 @@ struct DayGridLayout: Equatable {
         let id: String
         let item: Item
         let dayIndex: Int
-        let column: Int
-        let columnCount: Int
-        let widthFraction: Double
-        let leadingFraction: Double
-        /// Wall-clock minutes within the column, from `DayLayout` (at least the minimum span).
-        let startMinute: Int
-        let endMinute: Int
+        let frame: LayoutFrame<String>
+        var startMinute: Int { frame.startMinute }
+        var endMinute: Int { frame.endMinute }
         let start: Date
         let end: Date
         let title: String
@@ -273,9 +269,7 @@ struct DayGridLayout: Equatable {
                     timeText = Formatting.timeRange(source.start, source.end)
                 }
                 layout.blocks.append(Block(
-                    id: "\(day.timeIntervalSinceReferenceDate)-\(frame.id)", item: source.item, dayIndex: index, column: frame.column,
-                    columnCount: frame.columnCount, widthFraction: frame.widthFraction, leadingFraction: frame.leadingFraction,
-                    startMinute: frame.startMinute, endMinute: frame.endMinute,
+                    id: "\(day.timeIntervalSinceReferenceDate)-\(frame.id)", item: source.item, dayIndex: index, frame: frame,
                     start: source.start, end: source.end, title: source.title,
                     timeText: timeText, tint: source.tint, rim: source.rim,
                     isPinned: source.isPinned, isDone: source.isDone))

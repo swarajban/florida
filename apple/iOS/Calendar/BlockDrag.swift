@@ -21,7 +21,7 @@ final class BlockDrag {
         self.geometry = geometry
         self.days = days
         self.visibleDays = visibleDays
-        homeRect = geometry.rect(for: block)
+        homeRect = geometry.placement(for: block).rect
         let home = GridBlockDrag.Slot(dayIndex: block.dayIndex, startMinute: block.startMinute)
         slot = home
         anchor = GridBlockDrag(home: home, grab: grab, spanMinutes: block.spanMinutes)

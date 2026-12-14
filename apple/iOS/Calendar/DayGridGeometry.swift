@@ -38,20 +38,14 @@ struct DayGridGeometry: Equatable {
         CGRect(x: x(forDay: index), y: 0, width: columnWidth, height: dayHeight)
     }
 
-    /// The block's frame, inset a point so neighbours do not touch.
-    func rect(for block: DayGridLayout.Block) -> CGRect {
-        rect(dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-             startMinute: block.startMinute, endMinute: block.endMinute,
-             widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
-    }
-
-    func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int,
-              widthFraction: Double = 1, leadingFraction: Double = 0) -> CGRect {
-        let width = columnWidth * CGFloat(widthFraction) / CGFloat(max(columnCount, 1))
-        let x = x(forDay: dayIndex) + columnWidth * CGFloat(leadingFraction) + CGFloat(column) * width
-        let y = CGFloat(grid.y(forMinute: startMinute))
-        let height = CGFloat(grid.y(forMinute: endMinute)) - y
-        return CGRect(x: x + 1, y: y + 0.5, width: max(width - 2, 2), height: max(height - 1, 4))
+    func placement(for block: DayGridLayout.Block) -> (rect: CGRect, cascades: Bool) {
+        let bounds = block.frame.horizontalBounds(
+            in: Double(columnWidth), minimumWidth: block.isDeclined ? 0 : DayLayout.minimumReadableWidth)
+        let y = CGFloat(grid.y(forMinute: block.startMinute))
+        let height = CGFloat(grid.y(forMinute: block.endMinute)) - y
+        let rect = CGRect(x: x(forDay: block.dayIndex) + CGFloat(bounds.x), y: y + 0.5,
+                          width: CGFloat(bounds.width), height: max(height - 1, 4))
+        return (rect, bounds.cascades)
     }
 
     /// The day column under `x`; nil over the gutter or past the last column.

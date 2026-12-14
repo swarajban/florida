@@ -27,16 +27,19 @@ struct GridGeometry {
 
     /// The block's frame, inset a point so neighbours do not touch.
     func rect(for block: GridLayout.Block) -> CGRect {
-        rect(dayIndex: block.dayIndex, column: block.column, columnCount: block.columnCount,
-             startMinute: block.startMinute, endMinute: block.endMinute,
-             widthFraction: block.widthFraction, leadingFraction: block.leadingFraction)
+        rect(dayIndex: block.dayIndex, frame: block.frame)
     }
 
     /// Where a task block was before the scheduler moved it.
     func rect(for slot: LayoutTransition.Slot) -> CGRect {
-        rect(dayIndex: slot.dayIndex, column: slot.column, columnCount: slot.columnCount,
-             startMinute: slot.startMinute, endMinute: slot.endMinute,
-             widthFraction: slot.widthFraction, leadingFraction: slot.leadingFraction)
+        rect(dayIndex: slot.dayIndex, frame: slot.frame)
+    }
+
+    private func rect(dayIndex: Int, frame: LayoutFrame<String>) -> CGRect {
+        let bounds = frame.horizontalBounds(in: Double(contentWidth))
+        let rows = Self.rows(startMinute: frame.startMinute, endMinute: frame.endMinute, grid: grid)
+        return CGRect(x: x(forDay: dayIndex) + CGFloat(bounds.x), y: rows.lowerBound,
+                      width: CGFloat(bounds.width), height: rows.upperBound - rows.lowerBound)
     }
 
     func rect(dayIndex: Int, column: Int, columnCount: Int, startMinute: Int, endMinute: Int,

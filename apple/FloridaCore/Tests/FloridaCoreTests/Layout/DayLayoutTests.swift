@@ -60,6 +60,67 @@ import Testing
         #expect(result["b"]?.column == 1)
         #expect(result["a"]?.columnCount == 2)
         #expect(result["b"]?.columnCount == 2)
+        #expect(result["a"]?.horizontalBounds(in: 120, minimumWidth: 44).width == 58)
+        #expect(result["b"]?.horizontalBounds(in: 120, minimumWidth: 44).x == 61)
+        #expect(result["b"]?.horizontalBounds(in: 120, minimumWidth: 44).cascades == false)
+        #expect(result["b"]?.horizontalBounds(in: 80, minimumWidth: 44).cascades == true)
+    }
+
+    @Test func december16ShortMeetingsStayWideAndTheAfternoonReclaimsFreeLanes() throws {
+        let day = PacificTestCalendar.date(2026, 12, 16)
+        func event(_ id: String, _ startHour: Int, _ startMinute: Int, _ endHour: Int, _ endMinute: Int) -> LayoutItem<String> {
+            LayoutItem(id: id, start: PacificTestCalendar.date(2026, 12, 16, startHour, startMinute),
+                       end: PacificTestCalendar.date(2026, 12, 16, endHour, endMinute))
+        }
+        let result = DayLayout.layout([
+            event("background", 9, 0, 15, 30), event("sync", 9, 30, 11, 0),
+            event("review", 9, 45, 11, 15), event("planning", 10, 0, 11, 30),
+            event("intake", 10, 15, 11, 0), event("handoff", 10, 30, 11, 30),
+            event("check-in", 13, 0, 13, 30),
+        ], day: day, calendar: calendar)
+        #expect(result.map(\.id) == ["background", "sync", "review", "planning", "intake", "handoff", "check-in"])
+        #expect(result.map(\.columnSpan) == [1, 1, 1, 1, 1, 1, 5])
+        let bounds = result.map { $0.horizontalBounds(in: 120, minimumWidth: DayLayout.minimumReadableWidth) }
+        #expect(bounds.allSatisfy { $0.cascades && $0.width >= 44 && $0.x + $0.width <= 120 })
+        #expect(zip(bounds, bounds.dropFirst()).prefix(5).allSatisfy { $0.x < $1.x && $0.x + $0.width > $1.x })
+        let afternoon = try #require(bounds.last)
+        #expect(afternoon.width > 100)
+        #expect(afternoon.x + afternoon.width == 119)
+    }
+
+    @Test func nestedChainStopsExpansionAtAnyCollisionDuringTheDisplayedSpan() throws {
+        let result = frames([
+            item("outer", (9, 0), (12, 0)), item("chain-a", (9, 15), (10, 0)),
+            item("nested", (9, 30), (9, 45)), item("chain-b", (9, 45), (10, 15)),
+            item("after", (10, 15), (11, 0)),
+        ])
+        let chainA = try #require(result["chain-a"])
+        let chainB = try #require(result["chain-b"])
+        let after = try #require(result["after"])
+        #expect(chainA.column == 1 && chainA.columnSpan == 1)
+        #expect(chainB.column == 2 && chainB.columnSpan == 1)
+        #expect(after.column == 1 && after.columnSpan == 2)
+        #expect(after.horizontalBounds(in: 300).width == 198)
+    }
+
+    @Test func spansAreRecomputedAfterOrderingScheduledLanes() {
+        let result = DayLayout.layered([
+            item("later-lane", (9, 0), (11, 0)), item("earlier-lane", (9, 15), (10, 0)),
+            item("last", (10, 0), (10, 30)),
+        ], declined: [], lanes: ["earlier-lane": 0, "later-lane": 1, "last": 0], day: day, calendar: calendar)
+        #expect(result.map(\.column) == [1, 0, 0])
+        #expect(result.map(\.columnSpan) == [1, 1, 1])
+    }
+
+    @Test func cascadeKeepsEarlierCardsTouchableAfterLaneReorderingAndReuse() {
+        let result = DayLayout.layered([
+            item("background", (9, 0), (12, 0)), item("first", (9, 15), (10, 0)),
+            item("middle", (9, 30), (10, 30)), item("later", (10, 0), (11, 0)),
+        ], declined: [], lanes: ["first": 0, "background": 1, "middle": 2, "later": 0], day: day, calendar: calendar)
+        #expect(result.map(\.column) == [1, 0, 2, 0])
+        let bounds = result.map { $0.horizontalBounds(in: 120, minimumWidth: 44) }
+        #expect(bounds.allSatisfy { $0.width >= 44 })
+        #expect(zip(bounds, bounds.dropFirst()).allSatisfy { $1.x - $0.x >= 12 })
     }
 
     @Test func declinedInvitesLeaveTheTaskInThePrimaryLane() throws {
@@ -77,6 +138,10 @@ import Testing
         #expect(task.widthFraction > 0.75 && task.widthFraction == invite.leadingFraction)
         #expect(invite.columnCount == 2)
         #expect(result.last?.widthFraction == 1)
+        let primaryBounds = task.horizontalBounds(in: 120, minimumWidth: 44)
+        let inviteBounds = invite.horizontalBounds(in: 120)
+        #expect(primaryBounds.width >= 44 && primaryBounds.x + primaryBounds.width < inviteBounds.x)
+        #expect(inviteBounds.width < 44 && !inviteBounds.cascades)
     }
 
     @Test func decliningAndAcceptingRestoresOrdinaryCollisionLayout() {

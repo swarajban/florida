@@ -80,5 +80,6 @@ public enum LaneColumns {
         for index in cluster {
             frames[index].columnCount = columnCount
         }
+        DayLayout.assignColumnSpans(&frames, cluster: cluster)
     }
 }
