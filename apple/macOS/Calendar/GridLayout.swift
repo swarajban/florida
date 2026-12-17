@@ -303,10 +303,11 @@ struct GridLayout {
         for (index, day) in days.enumerated() {
             let lines: [ItemID]
             if let lineLimit {
-                let lineLimit = max(0, lineLimit - (reservedLinesByDay[day] ?? 0))
-                // The month cell's lines: all-day bars touching the day, then timed blocks.
-                let allDayLines = layout.allDayByDay[index].prefix(lineLimit).map(\.item)
-                lines = allDayLines + layout.blocksByDay[index].prefix(max(0, lineLimit - allDayLines.count)).map(\.item)
+                let allDay = layout.allDayByDay[index]
+                let timed = layout.blocksByDay[index]
+                let packing = MonthLayout.Packing(
+                    allDay: allDay.count, timed: timed.count, reserved: reservedLinesByDay[day] ?? 0, limit: lineLimit)
+                lines = allDay.prefix(packing.allDay).map(\.item) + timed.prefix(packing.timed).map(\.item)
             } else {
                 let starting = layout.allDayByDay[index].filter { $0.startDayIndex == index }.map(\.item)
                 lines = starting + timedLines(blocks: layout.blocksByDay[index], gaps: layout.gapsByDay[index])

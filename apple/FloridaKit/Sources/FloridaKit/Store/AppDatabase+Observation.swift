@@ -91,6 +91,15 @@ extension AppDatabase {
         observe { try CalendarEvent.fetchOne($0, key: id) }
     }
 
+    public func observeCalendarChips(
+        in range: Range<Date>, calendar: Calendar, includeTasks: Bool
+    ) -> AsyncValueObservation<(events: [CalendarEvent], tasks: [ScheduledBlock])> {
+        observe { db in
+            (try Self.events(db, in: range, calendar: calendar),
+             includeTasks ? try Self.scheduledBlocks(db, in: range) : [])
+        }
+    }
+
     /// The agenda for the calendar day containing `day`, as `agenda(for:calendar:)` returns it,
     /// re-yielded whenever events, placements, tasks, the routine or projects change.
     public func observeAgenda(for day: Date, calendar: Calendar) -> AsyncValueObservation<DayAgenda> {

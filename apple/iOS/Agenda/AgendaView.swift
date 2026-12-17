@@ -2,7 +2,7 @@ import FloridaKit
 import SwiftUI
 
 /// The Agenda tab: a week strip over the selected day, shown as a merged timeline list of events
-/// and task blocks or, with the toggle beside the heading, as a one- or three-day time grid.
+/// and task blocks, a one- or three-day time grid, or a month grid on wider windows.
 /// Swipe the strip to move a week, swipe the list or grid to move a day, tap the day heading for
 /// a month grid, pull to sync. The toolbar adds tasks and events and picks which calendars show.
 /// Today also shows the current block's progress, free gaps, finished blocks as ghosts and
@@ -27,7 +27,7 @@ struct AgendaView: View {
     @State private var doneForNowTask: TaskItem?
     @State private var movingTask: TaskItem?
     @State private var now = Date()
-    @AppStorage(AgendaMode.storageKey, store: .florida) private var mode: AgendaMode = .list
+    @AppStorage(AgendaMode.storageKey, store: .florida) private var preferredMode: AgendaMode = .list
     @AppStorage("showTasksOnCalendar", store: .florida) private var showTasksOnCalendar = true
     @AppStorage(JoySetting.blockProgress.rawValue, store: .florida) private var showsProgress = true
     @AppStorage(JoySetting.freeGaps.rawValue, store: .florida) private var showsGaps = true
@@ -36,24 +36,32 @@ struct AgendaView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                dayHeading
-                if mode != .threeDays {
-                    WeekStrip(
-                        selectedDay: model.selectedDay,
-                        today: model.today,
-                        calendar: model.calendar,
-                        onSelect: { model.select(day: $0) },
-                        onShiftWeek: { model.shiftDay(by: 7 * $0) })
+            GeometryReader { geometry in
+                let forcedWidth = LaunchOptions.agendaWidth.map { CGFloat($0) }
+                let width = forcedWidth ?? geometry.size.width
+                let scale = width > geometry.size.width && geometry.size.width > 0 ? geometry.size.width / width : 1
+                let mode = preferredMode.displayed(atWidth: Double(width))
+                VStack(spacing: 0) {
+                    dayHeading(mode: mode, width: Double(width))
+                    if mode == .list || mode == .day {
+                        WeekStrip(
+                            selectedDay: model.selectedDay,
+                            today: model.today,
+                            calendar: model.calendar,
+                            onSelect: { model.select(day: $0) },
+                            onShiftWeek: { model.shiftDay(by: 7 * $0) })
+                    }
+                    Divider()
+                    content(mode: mode)
                 }
-                Divider()
-                content
+                .frame(width: forcedWidth, height: forcedWidth.map { _ in geometry.size.height / scale })
+                .scaleEffect(scale, anchor: .topLeading)
+                .onChange(of: mode) { _, mode in
+                    DiagnosticsRecorder.shared.record("navigation", "agenda-mode", ["mode": .value(mode.rawValue)])
+                }
             }
             .background(FloridaStyle.paper)
             .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: mode) { _, mode in
-                DiagnosticsRecorder.shared.record("navigation", "agenda-mode", ["mode": .value(mode.rawValue)])
-            }
             .onChange(of: model.agenda, initial: true) { _, agenda in
                 // Screenshot runs (`-uiSheet event`): open the demo design review once it loads.
                 guard LaunchOptions.initialSheet == "event", !openedLaunchSheet,
@@ -65,7 +73,7 @@ struct AgendaView: View {
             .onAppear {
                 // Screenshot runs (`-uiAgendaMode threeDays`): show the grid instead of the list.
                 if let launchMode = LaunchOptions.initialAgendaMode {
-                    mode = launchMode
+                    preferredMode = launchMode
                 }
                 // Screenshot runs (`-uiSheet daypicker`): open the month grid over the agenda.
                 guard LaunchOptions.initialSheet == "daypicker", !openedLaunchSheet else { return }
@@ -130,37 +138,46 @@ struct AgendaView: View {
 
     // MARK: - Heading and toolbar
 
-    private var dayHeading: some View {
+    private func dayHeading(mode: AgendaMode, width: Double) -> some View {
         VStack(spacing: 2) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    datePickerButton
+                    datePickerButton(mode: mode)
                     Spacer(minLength: 0)
                     headerActions
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    datePickerButton
+                    datePickerButton(mode: mode)
                     headerActions
                 }
             }
-            ViewThatFits(in: .horizontal) {
+            if mode == .month {
                 HStack(spacing: 8) {
-                    modePicker
+                    modePicker(mode: mode, width: width)
                     Spacer(minLength: 0)
+                    monthNavigation
                     todayButton
-                    dayStatusMenu
                 }
-                VStack(spacing: 2) {
-                    modePicker
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
-                            todayButton
-                            Spacer(minLength: 8)
-                            dayStatusMenu
-                        }
-                        VStack(alignment: .leading, spacing: 0) {
-                            todayButton
-                            dayStatusMenu
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        modePicker(mode: mode, width: width)
+                        Spacer(minLength: 0)
+                        todayButton
+                        dayStatusMenu
+                    }
+                    VStack(spacing: 2) {
+                        modePicker(mode: mode, width: width)
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                todayButton
+                                Spacer(minLength: 8)
+                                dayStatusMenu
+                            }
+                            VStack(alignment: .leading, spacing: 0) {
+                                todayButton
+                                dayStatusMenu
+                            }
                         }
                     }
                 }
@@ -170,12 +187,12 @@ struct AgendaView: View {
         .padding(.vertical, 4)
     }
 
-    private var datePickerButton: some View {
+    private func datePickerButton(mode: AgendaMode) -> some View {
         Button {
             showsDayPicker = true
         } label: {
             HStack(spacing: 4) {
-                Text(model.selectedDay.formatted(headingDateFormat))
+                Text(model.selectedDay.formatted(headingDateFormat(mode: mode)))
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.down")
@@ -187,16 +204,17 @@ struct AgendaView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Go to day")
-        .accessibilityValue(model.selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
+        .accessibilityValue(model.selectedDay.formatted(mode == .month ? headingDateFormat(mode: mode) :
+            .dateTime.weekday(.wide).month(.wide).day().year()))
         .accessibilityHint("Opens a month calendar")
     }
 
-    private var headingDateFormat: Date.FormatStyle {
-        var format: Date.FormatStyle = mode == .threeDays
+    private func headingDateFormat(mode: AgendaMode) -> Date.FormatStyle {
+        var format: Date.FormatStyle = mode == .threeDays || mode == .month
             ? .dateTime.month(.wide) : .dateTime.weekday(.abbreviated).month(.abbreviated).day()
         format.calendar = model.calendar
         format.timeZone = model.calendar.timeZone
-        return model.calendar.component(.year, from: model.selectedDay) == model.calendar.component(.year, from: model.today)
+        return mode != .month && model.calendar.component(.year, from: model.selectedDay) == model.calendar.component(.year, from: model.today)
             ? format : format.year()
     }
 
@@ -246,9 +264,9 @@ struct AgendaView: View {
         }
     }
 
-    private var modePicker: some View {
-        Picker("View", selection: $mode) {
-            ForEach(AgendaMode.allCases) { option in
+    private func modePicker(mode: AgendaMode, width: Double) -> some View {
+        Picker("View", selection: Binding(get: { mode }, set: { preferredMode = $0 })) {
+            ForEach(AgendaMode.available(atWidth: width)) { option in
                 Image(systemName: option.symbolName)
                     .accessibilityLabel(option.title)
                     .tag(option)
@@ -257,6 +275,27 @@ struct AgendaView: View {
         .pickerStyle(.segmented)
         .fixedSize()
         .accessibilityIdentifier("agenda-mode")
+    }
+
+    private var monthNavigation: some View {
+        HStack(spacing: 0) {
+            monthArrow(-1, label: "Previous month", symbol: "chevron.left")
+                .keyboardShortcut("[", modifiers: [])
+            monthArrow(1, label: "Next month", symbol: "chevron.right")
+                .keyboardShortcut("]", modifiers: [])
+        }
+    }
+
+    private func monthArrow(_ offset: Int, label: String, symbol: String) -> some View {
+        Button {
+            model.select(day: MonthLayout.shifting(model.selectedDay, by: offset, calendar: model.calendar))
+        } label: {
+            Image(systemName: symbol)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
     }
 
     /// Which calendars show, grouped by Google account. Flipping one updates the store at once and
@@ -304,8 +343,17 @@ struct AgendaView: View {
     // MARK: - Content
 
     @ViewBuilder
-    private var content: some View {
-        if let dayCount = mode.dayCount {
+    private func content(mode: AgendaMode) -> some View {
+        if mode == .month {
+            AgendaMonthGrid(
+                showTasksOnCalendar: showTasksOnCalendar,
+                onSelectDay: { day in
+                    model.select(day: day)
+                    preferredMode = .day
+                },
+                onSelectEvent: { selectedEvent = $0 },
+                onEditTask: { editingTask = $0 })
+        } else if let dayCount = mode.dayCount {
             DayGridView(
                 dayCount: dayCount, showTasksOnCalendar: showTasksOnCalendar,
                 onSelectEvent: { selectedEvent = $0 },

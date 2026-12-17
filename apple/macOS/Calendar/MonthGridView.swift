@@ -13,7 +13,7 @@ struct MonthGridView: View {
         let layout = model.gridLayout
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Array(layout.days.prefix(7)), id: \.self) { day in
+                ForEach(Array(layout.days.prefix(MonthLayout.daysPerWeek)), id: \.self) { day in
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -22,10 +22,10 @@ struct MonthGridView: View {
             }
             .padding(.vertical, 4)
             Divider()
-            ForEach(0..<6, id: \.self) { week in
+            ForEach(0..<MonthLayout.weekCount, id: \.self) { week in
                 HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { weekday in
-                        let index = week * 7 + weekday
+                    ForEach(0..<MonthLayout.daysPerWeek, id: \.self) { weekday in
+                        let index = week * MonthLayout.daysPerWeek + weekday
                         if layout.days.indices.contains(index) {
                             MonthCellView(dayIndex: index, layout: layout)
                         } else {
@@ -55,9 +55,8 @@ struct MonthCellView: View {
         let allDay = layout.allDayByDay[dayIndex]
         let timed = layout.blocksByDay[dayIndex]
         let protected = AllDayBlocking.events(on: day, from: model.blockingAllDayEvents, calendar: calendar)
-        let lineLimit = max(0, MonthGridView.maxLinesPerCell - protected.count)
-        let total = allDay.count + timed.count
-        let overflow = max(0, total - lineLimit)
+        let packing = MonthLayout.Packing(
+            allDay: allDay.count, timed: timed.count, reserved: protected.count, limit: MonthGridView.maxLinesPerCell)
 
         VStack(alignment: .leading, spacing: 2) {
             Text(day.formatted(.dateTime.day()))
@@ -66,10 +65,10 @@ struct MonthCellView: View {
                 .frame(width: 20, height: 20)
                 .background(isToday ? FloridaStyle.ink : .clear, in: Circle())
             DayBlockingHeader(day: day)
-            ForEach(allDay.prefix(lineLimit)) { block in
+            ForEach(allDay.prefix(packing.allDay)) { block in
                 line(item: block.item, day: day, text: block.title, tint: block.tint, filled: true, declined: block.isDeclined)
             }
-            ForEach(timed.prefix(max(0, lineLimit - allDay.count))) { block in
+            ForEach(timed.prefix(packing.timed)) { block in
                 if case .catchUp(let id) = block.item,
                    let data = model.planSummary.catchUpBlocks.first(where: { $0.id == id }) {
                     catchUpLine(block, data: data, day: day)
@@ -79,8 +78,8 @@ struct MonthCellView: View {
                         tint: block.tint, filled: block.isEvent, completed: block.kind == .completed, declined: block.isDeclined)
                 }
             }
-            if overflow > 0 {
-                Text("+\(overflow) more")
+            if packing.overflow > 0 {
+                Text("+\(packing.overflow) more")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
