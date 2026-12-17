@@ -36,7 +36,7 @@ final class MonthCalendarSmokeTests: XCTestCase {
         month.tap()
 
         let day = app.buttons["month-day-17"]
-        let event = app.buttons["month-event-demo-event-arch"]
+        let event = app.buttons.matching(identifier: "month-event-demo-event-offsite").firstMatch
         let showsMonth = event.waitForExistence(timeout: 5) && day.isHittable
         if !showsMonth {
             capture(app, "agenda-month-grid-assertion")
