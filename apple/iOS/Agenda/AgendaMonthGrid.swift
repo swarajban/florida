@@ -113,7 +113,8 @@ struct AgendaMonthGrid: View {
         case .event(let event):
             let timing = event.allDay ? nil : event.startAt.map { $0.formatted(chipTimeFormat) }
             Button { onSelectEvent(event) } label: {
-                chipLabel(title: event.title, time: timing, tint: model.eventStyle(event).fill, declined: event.isDeclined)
+                chipLabel(title: AgendaItem.event(event).title, time: timing,
+                          tint: model.eventStyle(event).fill, declined: event.isDeclined)
             }
             .buttonStyle(.plain)
             .accessibilityValue(event.isDeclined ? "Declined" : (timing ?? "All day"))
