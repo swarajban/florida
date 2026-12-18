@@ -12,19 +12,7 @@ struct FloridaMacApp: App {
     static let mainWindowID = "main"
 
     var body: some Scene {
-        WindowGroup("Florida", id: Self.mainWindowID) {
-            RootView()
-                .environment(appDelegate.model)
-                .preferredColorScheme(FloridaStyle.captureColorScheme)
-                .background(MainWindowBoundsView().allowsHitTesting(false))
-                #if DEBUG
-                .modifier(MenuBarTestHostLauncher(didOpen: $didOpenMenuBarTestHost))
-                #endif
-        }
-        .defaultSize(width: MainWindowBoundsView.defaultContentSize.width, height: MainWindowBoundsView.defaultContentSize.height)
-        .commands {
-            AppCommands(model: appDelegate.model)
-        }
+        mainWindow
 
         Settings {
             SettingsView()
@@ -43,16 +31,31 @@ struct FloridaMacApp: App {
         .menuBarExtraStyle(.window)
 
         #if DEBUG
-        if UserDefaults.standard.bool(forKey: "uiMenuBarFixture") {
-            Window("Menu Bar Preview", id: "menu-bar-test-host") {
-                MenuBarPopoverView()
-                    .environment(appDelegate.model)
-                    .preferredColorScheme(FloridaStyle.captureColorScheme)
-            }
-            .windowStyle(.hiddenTitleBar)
-            .windowResizability(.contentSize)
+        Window("Menu Bar Preview", id: "menu-bar-test-host") {
+            MenuBarPopoverView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(FloridaStyle.captureColorScheme)
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
         #endif
+    }
+
+    private var mainWindow: some Scene {
+        WindowGroup("Florida", id: Self.mainWindowID) {
+            RootView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(FloridaStyle.captureColorScheme)
+                .background(MainWindowBoundsView().allowsHitTesting(false))
+                #if DEBUG
+                .modifier(MenuBarTestHostLauncher(didOpen: $didOpenMenuBarTestHost))
+                #endif
+        }
+        .defaultSize(width: MainWindowBoundsView.defaultContentSize.width, height: MainWindowBoundsView.defaultContentSize.height)
+        .commands {
+            AppCommands(model: appDelegate.model)
+        }
     }
 }
 
