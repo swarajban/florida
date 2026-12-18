@@ -11,13 +11,13 @@ struct TaskRow: View {
     let calendar: Calendar
     var category: TaskCategory? = nil
     var showsSourceMark = true
+    var showsCompletionMark = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Text(task.title)
-                        .font(.body)
+                    TaskCompletionTitle(title: Text(task.title).font(.body), active: showsCompletionMark)
                         .foregroundStyle(.primary)
                     if showsSourceMark, let source = task.source {
                         Image(systemName: source.symbolName)

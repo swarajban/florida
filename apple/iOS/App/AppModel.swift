@@ -264,6 +264,7 @@ struct BloomingTask: Hashable {
     var task: TaskItem
     /// Its index in `openTasks` before it was completed.
     var index: Int
+    let token = UUID()
 }
 
 /// A write the server refused (4xx), copied out of `RejectedWrite` so the list outlives the next

@@ -18,8 +18,8 @@ enum JoyPreference: String, CaseIterable, Identifiable {
         case .freeGaps: "Show free time in your schedules (space lists what fits)"
         case .blockSlide: "Slide blocks to their new times when the schedule changes"
         case .accountRims: "Outline events in their Google account's color"
-        case .completionSound: "Sound and trackpad tap when a task is done"
-        case .completionBloom: "Done rows bloom in their category color as they fold away"
+        case .completionSound: "Play a sound when a task is done"
+        case .completionBloom: "Animate the checkmark and title when a task is done"
         }
     }
 }

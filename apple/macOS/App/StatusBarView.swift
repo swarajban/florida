@@ -29,7 +29,7 @@ struct StatusBarView: View {
             }
             Spacer()
             #if DEBUG
-            HeldKeyDiagnostics(keys: ["x", "z", "c", "/"])
+            HeldKeyDiagnostics(keys: model.editorDiagnostics == nil ? ["x", "z", "c", "/"] : ["space"])
             InteractionModeDiagnostics()
             if UserDefaults.standard.bool(forKey: "demoData"),
                UserDefaults.standard.bool(forKey: "uiHeldKeyDiagnostics") {
@@ -45,6 +45,11 @@ struct StatusBarView: View {
                     .monospaced()
                     .accessibilityIdentifier("editor-diagnostics")
                     .accessibilityValue(diagnostics.text)
+                if let selected = diagnostics.completionSelectionBeforeExit {
+                    Text(selected)
+                        .accessibilityIdentifier("completion-immediate-selection")
+                        .accessibilityValue(selected)
+                }
             }
             #endif
             if model.pendingWriteCount > 0 {

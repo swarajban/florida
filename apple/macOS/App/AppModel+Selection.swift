@@ -8,8 +8,17 @@ extension AppModel {
     }
 
     var taskGroups: [TaskListSection] {
+        groups(for: openTasks.filter { completingTasks[$0.id] == nil })
+    }
+
+    var displayedTaskGroups: [TaskListSection] {
+        guard !completingTasks.isEmpty else { return taskGroups }
+        return groups(for: openTasks.filter { completingTasks[$0.id] == nil } + completingTasks.values)
+    }
+
+    private func groups(for tasks: [TaskItem]) -> [TaskListSection] {
         taskListGrouping.sections(
-            tasks: openTasks.filter { $0.matchesMetadataSearch(taskMetadataSearch, waitingOnly: taskWaitingOnly) },
+            tasks: tasks.filter { $0.matchesMetadataSearch(taskMetadataSearch, waitingOnly: taskWaitingOnly) },
             categories: categories, now: clockNow, calendar: taskListCalendar)
     }
 

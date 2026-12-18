@@ -167,6 +167,7 @@ extension AppModel {
                 showToast(alreadyChanged)
                 return
             }
+            blooming[current.id] = nil
             removeGhosts(ids: toast.ghostIds)
             triageAttempted.remove("\(current.id)\n\(current.title)")
             refreshTaskDateState(storedVersion(of: current))

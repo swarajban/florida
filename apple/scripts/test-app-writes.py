@@ -312,6 +312,7 @@ final class AppModel {
     var completionCount = 0
     var gridDrag: Int?
     func completionFeedback(for task: TaskItem) { completionCount += 1 }
+    func cancelCompletionExit(for taskID: String) {}
     func scheduleSync() {}
     func requireEditable(_ event: CalendarEvent) -> Bool { true }
     func didRemove(_ event: CalendarEvent, selecting next: Item?) {}
@@ -714,16 +715,16 @@ tests = tests.replace('__INTERLEAVED_RESULT__',
 ios_model = r'''
 struct LocalWriteError: Error { init(_ message: String) {} }
 struct Animation {
-    static func easeInOut(duration: Double) -> Animation { Animation() }
+    static func easeOut(duration: Double) -> Animation { Animation() }
 }
-func withAnimation(_ animation: Animation, _ body: () -> Void) { body() }
-struct BloomingTask { let task: TaskItem; let index: Int }
+func withAnimation(_ animation: Animation?, _ body: () -> Void) { body() }
+struct BloomingTask { let task: TaskItem; let index: Int; let token = UUID() }
+enum UIAccessibility { static let isReduceMotionEnabled = false }
 enum Formatting {
     static func duration(minutes: Int) -> String { "\(minutes)m" }
     static func time(_ date: Date) -> String { "time" }
 }
 final class AppModel {
-    static let bloomDuration: Duration = .milliseconds(150)
     var database: AppDatabase? = AppDatabase()
     var openTasks: [TaskItem] = []
     var blooming: [String: BloomingTask] = [:]

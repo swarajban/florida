@@ -101,6 +101,9 @@ extension AppModel {
         if selection == item {
             selection = next
         }
+        #if DEBUG
+        recordCompletionSelection(departingTask: task.id)
+        #endif
         showGhost("Done · z to undo")
         scheduleSync()
         return true

@@ -173,6 +173,7 @@ extension AppModel {
                     return
                 }
             }
+            for task in reverted where task.isOpen { cancelCompletionExit(for: task.id) }
             if let task = restored.first ?? reverted.first, task.isOpen {
                 selection = .task(task.id)
             } else if let eventId = eventMoves.first?.id {

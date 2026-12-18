@@ -13,6 +13,7 @@ struct TaskPaneView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clickedItem: ItemID?
 
     private let opensTaskOnSingleClick = true
@@ -23,6 +24,7 @@ struct TaskPaneView: View {
     static let pinnedHeaderHeight: CGFloat = 34
 
     var body: some View {
+        let groups = model.displayedTaskGroups
         VStack(spacing: 0) {
             HStack {
                 Text("Tasks")
@@ -90,27 +92,29 @@ struct TaskPaneView: View {
                                 OptionalPicksHeader(group: group)
                             }
                         }
-                        ForEach(model.taskGroups) { group in
+                        ForEach(groups) { group in
                             if group.tasks.isEmpty {
                                 TaskGroupHeader(group: group)
                             } else {
                                 Section {
                                     ForEach(group.tasks, id: \.paneItemID) { task in
-                                        TaskPaneRow(taskID: task.id, sectionID: group.id, isInbox: group.isInbox, onClick: handleRowClick)
+                                        TaskPaneRow(task: task, sectionID: group.id, isInbox: group.isInbox,
+                                                    isCompleting: model.completingTasks[task.id] != nil, onClick: handleRowClick)
                                     }
                                 } header: {
                                     TaskGroupHeader(group: group)
                                 }
                             }
                         }
-                        if model.openTasks.isEmpty {
+                        if model.openTasks.isEmpty && model.completingTasks.isEmpty {
                             ContentUnavailableView(
                                 "No open tasks", systemImage: "checkmark.circle",
                                 description: Text("Press C to add one."))
                         }
                     }
                     .padding(.bottom, 8)
-                    .animation(.easeOut(duration: 0.15), value: model.openTasks.map(\.id))
+                    .animation(reduceMotion ? nil : .easeOut(duration: TaskCompletionTiming.exit),
+                               value: groups.flatMap { $0.tasks.map(\.id) })
                 }
                 .accessibilityIdentifier("task-pane-scroll")
                 .onChange(of: model.selection) { _, selection in
@@ -191,19 +195,27 @@ struct TaskPaneView: View {
 
 private struct TaskPaneRow: View {
     @Environment(AppModel.self) private var model
-    let taskID: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let task: TaskItem
     let sectionID: String
     let isInbox: Bool
+    let isCompleting: Bool
     let onClick: @MainActor (ItemID, Bool) -> Void
 
     var body: some View {
-        if let task = model.tasksById[taskID], task.isOpen,
-           model.taskListGrouping.sections(
-               tasks: [task], categories: model.categoriesById[task.categoryId].map { [$0] } ?? [],
-               now: model.clockNow, calendar: model.taskListCalendar
-           ).contains(where: { $0.id == sectionID && !$0.tasks.isEmpty }) {
-            content(task)
+        if let displayedTask {
+            content(displayedTask)
         }
+    }
+
+    private var displayedTask: TaskItem? {
+        if isCompleting { return task }
+        guard let live = model.tasksById[task.id], live.isOpen,
+              model.taskListGrouping.sections(
+                  tasks: [live], categories: model.categoriesById[live.categoryId].map { [$0] } ?? [],
+                  now: model.clockNow, calendar: model.taskListCalendar
+              ).contains(where: { $0.id == sectionID && !$0.tasks.isEmpty }) else { return nil }
+        return live
     }
 
     private func content(_ task: TaskItem) -> some View {
@@ -216,8 +228,9 @@ private struct TaskPaneRow: View {
             tint: tint, category: category,
             showsCategory: model.taskListGrouping == .dueDate || isInbox,
             isSelected: model.selection == item, isFocused: model.focus == .tasks,
+            showsCompletionMark: isCompleting && !reduceMotion,
             isUntriaged: isInbox, suggestion: suggestion,
-            jumpLabel: model.jumpLabel(for: item),
+            jumpLabel: isCompleting ? nil : model.jumpLabel(for: item),
             calendar: model.taskListCalendar, now: model.clockNow,
             onComplete: { model.complete(task) },
             onSetDueDate: {
@@ -232,14 +245,19 @@ private struct TaskPaneRow: View {
             if let suggestion { model.move(task, to: suggestion) }
         }
         .tracksJumpVisibility(of: item, labelStrip: TaskRowView.jumpLabelStrip, in: model)
-        .transition(model.completingTaskIds.contains(task.id) ? .bloomFold(tint) : .opacity)
         .contextMenu {
             TaskActionsMenu(task: task)
         }
         .onClick { isDouble in
-            onClick(item, isDouble)
+            if !isCompleting { onClick(item, isDouble) }
         }
         .modifier(TaskDueDatePicker(task: task))
+        .allowsHitTesting(!isCompleting)
+        .accessibilityHidden(isCompleting)
+        .opacity(reduceMotion && isCompleting ? 0 : 1)
+        .animation(reduceMotion && isCompleting ? .easeOut(duration: TaskCompletionTiming.crossFade) : nil,
+                   value: isCompleting)
+        .transition(.opacity)
     }
 }
 

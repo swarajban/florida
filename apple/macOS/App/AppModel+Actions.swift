@@ -84,10 +84,12 @@ extension AppModel {
         }
         lastAction = .doneForNow(minutes: minutes)
         let worked = DateText.duration(minutes: minutes)
+        let item = item(for: task)
+        let next = finished && selection == item ? neighbor(of: item) : nil
         if save(task, original: original, undoLabel: "Logged \(worked) on \(Self.quoted(task.title))") {
             if finished {
                 completionFeedback(for: task)
-                if selection == item(for: task) { selection = neighbor(of: item(for: task)) }
+                if selection == item { selection = next }
             }
             showGhost(finished ? "Done · z to undo" : "Logged \(worked) · \(DateText.duration(minutes: task.remainingMinutes)) left")
         }
@@ -120,29 +122,33 @@ extension AppModel {
         }
     }
 
-    /// The moment a task is done: a soft system sound, a trackpad tap, and the row's bloom.
     func completionFeedback(for task: TaskItem) {
-        if JoyPreferences.isOn(.completionSound) {
-            if let sound = Self.completionSound {
-                sound.stop()
-                #if DEBUG
-                editorDiagnostics?.sounds += 1
-                #endif
-                sound.play()
-            }
-            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        if JoyPreferences.isOn(.completionSound), let sound = Self.completionSound {
+            #if DEBUG
+            editorDiagnostics?.sounds += 1
+            #endif
+            if sound.isPlaying { sound.stop() }
+            sound.play()
         }
-        guard JoyPreferences.isOn(.completionBloom) else { return }
-        completingTaskIds.insert(task.id)
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            self?.completingTaskIds.remove(task.id)
+        guard JoyPreferences.isOn(.completionBloom),
+              let snapshot = tasksById[task.id], snapshot.isOpen else { return }
+        cancelCompletionExit(for: task.id)
+        completingTasks[task.id] = snapshot
+        let hold = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? TaskCompletionTiming.crossFade : TaskCompletionTiming.mark
+        completionExits[task.id] = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(hold)) } catch { return }
+            self?.cancelCompletionExit(for: task.id)
         }
     }
 
-    /// Loaded once so the first completion does not wait on the file.
+    func cancelCompletionExit(for taskID: String) {
+        completionExits.removeValue(forKey: taskID)?.cancel()
+        completingTasks.removeValue(forKey: taskID)
+    }
+
     static let completionSound: NSSound? = {
-        let sound = NSSound(named: "Pop")
+        let sound = NSSound(named: "Tink")
         sound?.volume = 0.35
         return sound
     }()
