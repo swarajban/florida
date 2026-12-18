@@ -19,11 +19,18 @@ final class TaskCompletionSmokeTests: XCTestCase {
         }
         let row = app.buttons["tasks-row-date-updated"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.press(forDuration: 0.6)
-        let done = app.buttons["Done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 3))
-        done.tap()
-        XCTAssertTrue(row.waitForNonExistence(timeout: 3))
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 1.05, dy: 0.5))
+        start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        let removed = row.waitForNonExistence(timeout: 5)
+        if !removed {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "iphone-completion-assertion"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            print("Leading swipe left row at \(row.frame); Done button exists: \(app.buttons["Done"].exists)")
+        }
+        XCTAssertTrue(removed, "A full leading swipe should complete the task")
         let undo = app.buttons["Undo"]
         XCTAssertTrue(undo.exists)
         undo.tap()
