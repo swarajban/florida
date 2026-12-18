@@ -5,20 +5,14 @@ import SwiftUI
 @main
 struct FloridaMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #if DEBUG
+    @State private var didOpenMenuBarTestHost = false
+    #endif
 
     static let mainWindowID = "main"
 
     var body: some Scene {
-        WindowGroup("Florida", id: Self.mainWindowID) {
-            RootView()
-                .environment(appDelegate.model)
-                .preferredColorScheme(FloridaStyle.captureColorScheme)
-                .background(MainWindowBoundsView().allowsHitTesting(false))
-        }
-        .defaultSize(width: MainWindowBoundsView.defaultContentSize.width, height: MainWindowBoundsView.defaultContentSize.height)
-        .commands {
-            AppCommands(model: appDelegate.model)
-        }
+        mainWindow
 
         Settings {
             SettingsView()
@@ -28,15 +22,59 @@ struct FloridaMacApp: App {
 
         // Replaces a separate date / next-meeting menu bar app, so it is always there.
         MenuBarExtra {
-            MenuBarAgendaView()
+            MenuBarPopoverView()
                 .environment(appDelegate.model)
         } label: {
             MenuBarLabel()
                 .environment(appDelegate.model)
         }
         .menuBarExtraStyle(.window)
+
+        #if DEBUG
+        Window("Menu Bar Preview", id: "menu-bar-test-host") {
+            MenuBarPopoverView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(FloridaStyle.captureColorScheme)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        #endif
+    }
+
+    private var mainWindow: some Scene {
+        WindowGroup("Florida", id: Self.mainWindowID) {
+            RootView()
+                .environment(appDelegate.model)
+                .preferredColorScheme(FloridaStyle.captureColorScheme)
+                .background(MainWindowBoundsView().allowsHitTesting(false))
+                #if DEBUG
+                .modifier(MenuBarTestHostLauncher(didOpen: $didOpenMenuBarTestHost))
+                #endif
+        }
+        .defaultSize(width: MainWindowBoundsView.defaultContentSize.width, height: MainWindowBoundsView.defaultContentSize.height)
+        .commands {
+            AppCommands(model: appDelegate.model)
+        }
     }
 }
+
+#if DEBUG
+private struct MenuBarTestHostLauncher: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    @Binding var didOpen: Bool
+
+    func body(content: Content) -> some View {
+        content.task {
+            guard UserDefaults.standard.bool(forKey: "demoData"),
+                  UserDefaults.standard.bool(forKey: "uiMenuBarFixture"),
+                  !didOpen else { return }
+            didOpen = true
+            openWindow(id: "menu-bar-test-host")
+        }
+    }
+}
+#endif
 
 /// Owns the model so it (and its change stream and periodic sync) lives as long as the app,
 /// not as long as a window: ⌘W closes the window and the app keeps running; clicking the Dock
