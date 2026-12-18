@@ -32,6 +32,9 @@ final class TaskCompletionSmokeTests: XCTestCase {
         capture.arguments = ["-v", "-V", "5", "-x", clip.path]
         var captureStarted = false
         do {
+            let recordings = FileManager.default.homeDirectoryForCurrentUser.appending(
+                path: "Library/Group Containers/group.com.apple.screencapture/ScreenRecordings", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
             try capture.run()
             captureStarted = true
         } catch {
