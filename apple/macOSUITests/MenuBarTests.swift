@@ -25,10 +25,10 @@ final class MenuBarTests: XCTestCase {
         let date = host.buttons[target.formatted(.dateTime.weekday(.wide).month(.wide).day().year())]
         let hasColumns = month.waitForExistence(timeout: 8) && agenda.exists && date.exists
         let expectedMonth = now.formatted(.dateTime.month(.wide).year())
-        let correctLayout = hasColumns && month.label == expectedMonth && agenda.frame.maxX < month.frame.minX
+        let correctLayout = hasColumns && month.value as? String == expectedMonth && agenda.frame.maxX < month.frame.minX
         if !correctLayout {
             capture(app, "mac-menu-bar-columns-assertion")
-            print("Menu bar: host=\(host.exists) month=\(month.exists ? month.label : "missing") "
+            print("Menu bar: host=\(host.exists) month=\(month.exists ? String(describing: month.value) : "missing") "
                   + "agenda=\(agenda.exists) date=\(date.exists) frames=\(agenda.frame),\(month.frame)")
         }
         XCTAssertTrue(correctLayout)
@@ -36,15 +36,20 @@ final class MenuBarTests: XCTestCase {
         let range = app.staticTexts["calendar-range-title"]
         let mainWindow = app.windows.containing(.staticText, identifier: "calendar-range-title").firstMatch
         mainWindow.buttons[XCUIIdentifierCloseWindow].click()
-        XCTAssertTrue(range.waitForNonExistence(timeout: 5))
+        let closed = range.waitForNonExistence(timeout: 5)
+        if !closed {
+            capture(app, "mac-menu-bar-close-assertion")
+            print("Main window did not close: frame=\(mainWindow.frame), host=\(host.exists)")
+        }
+        XCTAssertTrue(closed)
         capture(host, "mac-menu-bar-popover")
 
         date.click()
         let expectedRange = "\(target.formatted(.dateTime.month(.abbreviated).day())) – \(end.formatted(.dateTime.day())), \(end.formatted(.dateTime.year()))"
-        let jumped = range.waitForExistence(timeout: 8) && range.label == expectedRange && !host.exists
+        let jumped = range.waitForExistence(timeout: 8) && range.value as? String == expectedRange && !host.exists
         if !jumped {
             capture(app, "mac-menu-bar-navigation-assertion")
-            print("Menu bar date click: host=\(host.exists) range=\(range.exists ? range.label : "missing") expected=\(expectedRange)")
+            print("Menu bar date click: host=\(host.exists) range=\(range.exists ? String(describing: range.value) : "missing") expected=\(expectedRange)")
         }
         XCTAssertTrue(jumped)
     }
