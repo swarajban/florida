@@ -1,20 +1,12 @@
-import SwiftUI
+import FloridaKit
 
-/// How the Agenda tab lays out the selected day: the timeline list, or a time grid of one or three
-/// days. Stored in the App Group defaults under `agenda.mode`.
-enum AgendaMode: String, CaseIterable, Identifiable {
-    case list
-    case day
-    case threeDays
-
+extension AgendaMode {
     static let storageKey = "agenda.mode"
 
-    var id: Self { self }
-
-    /// Columns the grid shows; nil for the list.
+    /// Columns the time grid shows.
     var dayCount: Int? {
         switch self {
-        case .list: nil
+        case .list, .month: nil
         case .day: 1
         case .threeDays: 3
         }
@@ -25,6 +17,7 @@ enum AgendaMode: String, CaseIterable, Identifiable {
         case .list: "List"
         case .day: "Day"
         case .threeDays: "3 Days"
+        case .month: "Month"
         }
     }
 
@@ -33,6 +26,7 @@ enum AgendaMode: String, CaseIterable, Identifiable {
         case .list: "list.bullet"
         case .day: "rectangle.portrait"
         case .threeDays: "rectangle.split.3x1"
+        case .month: "calendar"
         }
     }
 }

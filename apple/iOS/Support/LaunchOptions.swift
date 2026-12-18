@@ -1,3 +1,4 @@
+import FloridaKit
 import Foundation
 
 /// Launch arguments the CI screenshot run passes, as in
@@ -44,10 +45,21 @@ enum LaunchOptions {
         #endif
     }
 
-    /// The Agenda layout to start in (`list`, `day` or `threeDays`), overriding the saved choice.
+    /// The Agenda layout to start in, overriding the saved choice.
     static var initialAgendaMode: AgendaMode? {
         #if DEBUG
         return UserDefaults.standard.string(forKey: "uiAgendaMode").flatMap(AgendaMode.init(rawValue:))
+        #else
+        return nil
+        #endif
+    }
+
+    static var agendaWidth: Double? {
+        #if DEBUG
+        guard demoData else { return nil }
+        guard let value = UserDefaults.standard.string(forKey: "uiAgendaWidth").flatMap({ Double($0) }),
+              value.isFinite, value > 0 else { return nil }
+        return value
         #else
         return nil
         #endif
