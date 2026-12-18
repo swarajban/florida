@@ -58,4 +58,27 @@ struct MonthLayoutTests {
         #expect(MonthLayout.shifting(PacificTestCalendar.date(2026, 1, 1), by: -1, calendar: calendar)
                 == PacificTestCalendar.date(2025, 12, 1))
     }
+
+    @Test func pagingUsesStableMonthStartsAcrossYearAndFebruary() {
+        let calendar = PacificTestCalendar.calendar
+        let january = PacificTestCalendar.date(2027, 1, 31)
+        #expect(MonthLayout.pages(around: january, calendar: calendar) == [
+            PacificTestCalendar.date(2026, 12, 1), PacificTestCalendar.date(2027, 1, 1),
+            PacificTestCalendar.date(2027, 2, 1),
+        ])
+        #expect(MonthLayout.pages(around: january, including: PacificTestCalendar.date(2027, 2, 28), calendar: calendar)
+                == MonthLayout.pages(around: january, calendar: calendar))
+    }
+
+    @Test func distantJumpTakesOnlyTheEdgeSlotInItsDirection() {
+        let calendar = PacificTestCalendar.calendar
+        let july = PacificTestCalendar.date(2027, 7, 1)
+        let january = PacificTestCalendar.date(2027, 1, 31)
+        #expect(MonthLayout.pages(around: july, including: january, calendar: calendar) == [
+            PacificTestCalendar.date(2027, 1, 1), july, PacificTestCalendar.date(2027, 8, 1),
+        ])
+        #expect(MonthLayout.pages(around: january, including: july, calendar: calendar) == [
+            PacificTestCalendar.date(2026, 12, 1), PacificTestCalendar.date(2027, 1, 1), july,
+        ])
+    }
 }
