@@ -101,6 +101,17 @@ public struct EventQuickAddSession: Sendable {
         hasCorrections = true
     }
 
+    public mutating func applyScheduleCorrection(from other: Self) {
+        guard draft.startAt != other.draft.startAt || draft.endAt != other.draft.endAt
+            || draft.allDay != other.draft.allDay else { return }
+        draft.startAt = other.draft.startAt
+        draft.endAt = other.draft.endAt
+        draft.allDay = other.draft.allDay
+        timedShape = other.timedShape
+        correctedSchedule = true
+        hasCorrections = true
+    }
+
     public mutating func setAllDay(_ allDay: Bool) {
         guard allDay != draft.allDay else { return }
         if allDay {

@@ -171,6 +171,30 @@ public enum EventQuickAddParser {
             recurrence: recurrence, location: location, calendarHint: hint, notes: notes, attendees: attendees)
     }
 
+    public static func editedTime(
+        _ text: String, on start: Date, duration: TimeInterval, calendar: Calendar
+    ) -> DateInterval? {
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let scanner = QuickAddScanner(tokens: tokens, now: start, calendar: calendar)
+        let day = calendar.startOfDay(for: start)
+        func instant(_ clock: QuickAddScanner.Clock, on day: Date) -> Date? {
+            let date = scanner.instant(on: day, clock: clock)
+            let wallTime = calendar.dateComponents([.hour, .minute], from: date)
+            return wallTime.hour == clock.hour % 24 && wallTime.minute == clock.minute ? date : nil
+        }
+        if let range = parseRange(scanner, at: 0), range.consumed == tokens.count {
+            guard let begin = instant(range.start, on: day),
+                  let sameDayEnd = instant(range.end, on: day)
+            else { return nil }
+            let end = sameDayEnd > begin ? sameDayEnd : instant(range.end, on: scanner.addDays(1, to: day))
+            return end.map { DateInterval(start: begin, end: $0) }
+        }
+        guard duration > 0, let clock = scanner.parseClock(at: 0, allowBareHour: true),
+              clock.consumed == tokens.count, let begin = instant(clock.clock, on: day)
+        else { return nil }
+        return DateInterval(start: begin, duration: duration)
+    }
+
     public static func matchingCalendars(
         hint: String, in calendars: [CalendarInfo], accounts: [GoogleAccount]
     ) -> [CalendarInfo] {
