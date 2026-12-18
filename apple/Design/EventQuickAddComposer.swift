@@ -1288,11 +1288,11 @@ private struct EventComposerKeyMonitor: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             if window != nil {
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    MainActor.assumeIsolated {
-                        guard let self, let window = self.window, event.window === window,
-                              self.route?(event) == true else { return event }
-                        return nil
+                    let handled = MainActor.assumeIsolated {
+                        guard let self, let window = self.window, event.window === window else { return false }
+                        return self.route?(event) == true
                     }
+                    return handled ? nil : event
                 }
             }
         }
