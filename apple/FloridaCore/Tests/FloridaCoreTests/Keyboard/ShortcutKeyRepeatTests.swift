@@ -1,7 +1,31 @@
+import Foundation
 import Testing
 @testable import FloridaCore
 
 @Suite struct ShortcutKeyRepeatTests {
+    @Test func heldSpaceDoesNotCompleteTheNewSelection() {
+        var matcher = KeySequenceMatcher(keymap: .default)
+        var gate = ShortcutKeyRepeat()
+        let spaceCode: UInt16 = 49
+        var feedbackCount = 0
+
+        func pressSpace(repeating: Bool = false) {
+            guard !gate.keyDown(keyCode: spaceCode, isRepeat: repeating) else { return }
+            if case .matched(.complete) = matcher.feed(KeyChord("space"), at: Date(timeIntervalSince1970: 0)) {
+                gate.didHandle(keyCode: spaceCode)
+                feedbackCount += 1
+            }
+        }
+
+        pressSpace()
+        for _ in 0..<4 { pressSpace(repeating: true) }
+        #expect(feedbackCount == 1)
+        gate.keyUp(keyCode: spaceCode)
+        #expect(feedbackCount == 1)
+        pressSpace()
+        #expect(feedbackCount == 2)
+    }
+
     @Test func handledShortcutDoesNotRepeatAfterFocusMoves() {
         var gate = ShortcutKeyRepeat()
         #expect(gate.keyDown(keyCode: 17, isRepeat: false) == false)

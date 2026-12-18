@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TaskListRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let taskID: String
     let now: Date
     let sectionTitle: String
@@ -20,6 +21,7 @@ struct TaskListRow: View {
 
     private func content(_ task: TaskItem) -> some View {
         let isBlooming = model.blooming[task.id] != nil
+        let showsCompletionMark = isBlooming && !reduceMotion
         let category = model.category(id: task.categoryId)
         let needsDateDecision = task.needsTriage && task.dateForTaskList() == nil && !task.someday
         return VStack(alignment: .leading, spacing: 8) {
@@ -27,8 +29,8 @@ struct TaskListRow: View {
                 Button { onEdit(task) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         TaskRow(task: task, summary: summary(for: task), now: now, calendar: calendar,
-                                category: showsCategory && category?.isInbox == false ? category : nil, showsSourceMark: false)
-                            .strikethrough(isBlooming)
+                                category: showsCategory && category?.isInbox == false ? category : nil,
+                                showsSourceMark: false, showsCompletionMark: showsCompletionMark)
                         if needsDateDecision {
                             Text("Date decision pending")
                                 .font(.caption)
@@ -46,19 +48,19 @@ struct TaskListRow: View {
                 if let source = task.source {
                     TaskSourceButton(source: source, identifier: "task-source-open-\(task.id)", compact: true)
                 }
-                if isBlooming {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Color.category(model.category(id: task.categoryId)))
-                        .transition(.scale.combined(with: .opacity))
-                        .accessibilityHidden(true)
-                } else if let suggestion = model.triageSuggestion(for: task) {
-                    TriageChip(
-                        category: suggestion.category, rationale: suggestion.rationale,
-                        onAccept: { model.move(task, to: suggestion.category) },
-                        onDismiss: { model.dismissTriageSuggestion(for: task) })
+                ZStack(alignment: .trailing) {
+                    if let suggestion = model.triageSuggestion(for: task) {
+                        TriageChip(
+                            category: suggestion.category, rationale: suggestion.rationale,
+                            onAccept: { model.move(task, to: suggestion.category) },
+                            onDismiss: { model.dismissTriageSuggestion(for: task) })
+                            .opacity(isBlooming ? 0 : 1)
+                    }
+                    TaskCompletionCheck(active: showsCompletionMark, tint: Color.category(category))
+                        .allowsHitTesting(false)
                 }
             }
-            if needsDateDecision, !isBlooming {
+            if needsDateDecision {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { dateActions(for: task) }
                     VStack(alignment: .leading, spacing: 10) { dateActions(for: task) }
@@ -69,10 +71,14 @@ struct TaskListRow: View {
             }
         }
         .listRowBackground(BloomBackground(
-            color: Color.category(model.category(id: task.categoryId)), active: isBlooming,
+            color: Color.category(category), active: showsCompletionMark,
             tint: task.needsTriage ? Color.orange.opacity(0.07) : nil))
-        .taskActions(task, targets: targets, onEdit: { onEdit(task) })
+        .taskActions(task, targets: targets, onEdit: { onEdit(task) }, allowsSwipe: !isBlooming)
         .sheet(isPresented: $showingDueDate) { InboxDueDateSheet(task: task) }
+        .allowsHitTesting(!isBlooming)
+        .accessibilityHidden(isBlooming)
+        .opacity(reduceMotion && isBlooming ? 0 : 1)
+        .animation(reduceMotion && isBlooming ? .easeOut(duration: TaskCompletionTiming.crossFade) : nil, value: isBlooming)
     }
 
     @ViewBuilder

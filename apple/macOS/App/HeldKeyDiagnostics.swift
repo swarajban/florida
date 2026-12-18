@@ -26,8 +26,9 @@ struct HeldKeyDiagnostics: View {
     }
 
     private func hold(_ key: String) {
-        let codes: [String: UInt16] = ["t": 17, "x": 7, "z": 6, "c": 8, "/": 44, "1": 18]
+        let codes: [String: UInt16] = ["t": 17, "x": 7, "z": 6, "c": 8, "/": 44, "1": 18, "space": 49]
         guard let window = NSApp.keyWindow, let code = codes[key], runningKey == nil else { return }
+        let characters = key == "space" ? " " : key
         runningKey = key
         finishedKey = nil
         Task { @MainActor in
@@ -35,8 +36,8 @@ struct HeldKeyDiagnostics: View {
             @MainActor func post(_ type: NSEvent.EventType, repeats: Bool = false) -> Bool {
                 guard let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, characters: key,
-                    charactersIgnoringModifiers: key, isARepeat: repeats, keyCode: code)
+                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: repeats, keyCode: code)
                 else { return false }
                 NSApp.postEvent(event, atStart: false)
                 return true

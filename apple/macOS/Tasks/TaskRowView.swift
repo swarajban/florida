@@ -13,6 +13,7 @@ struct TaskRowView: View {
     let showsCategory: Bool
     let isSelected: Bool
     let isFocused: Bool
+    let showsCompletionMark: Bool
     /// In Inbox: drawn with a hollow, dashed edge until it is moved to a category.
     let isUntriaged: Bool
     /// The AI's suggested category, if any; clicking it (or ⇥ on the selected row) accepts it.
@@ -40,6 +41,8 @@ struct TaskRowView: View {
                     .font(.system(size: 15))
                     .foregroundStyle(isOverDone ? tint : Color.secondary)
                     .frame(width: Self.doneSize, height: Self.doneSize)
+                    .opacity(showsCompletionMark ? 0 : 1)
+                    .overlay { TaskCompletionCheck(active: showsCompletionMark, tint: tint) }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -57,7 +60,7 @@ struct TaskRowView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(task.title)
+                TaskCompletionTitle(title: Text(task.title), active: showsCompletionMark)
                     .lineLimit(2)
                 TaskMetadataCaption(task: task)
                 ViewThatFits(in: .horizontal) {

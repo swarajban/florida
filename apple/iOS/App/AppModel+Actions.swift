@@ -1,16 +1,14 @@
 import FloridaKit
 import Foundation
 import SwiftUI
+import UIKit
 
 // Actions on one task, from its row in the Tasks list or its block on the agenda: Done, Done for
 // now, Do now, Push to tomorrow (Move to… is in `AppModel+Categories`). Each is one local write
 // (well under 100 ms, no network in the way) followed by an Undo toast.
 
 extension AppModel {
-    static let bloomDuration: Duration = .milliseconds(150)
-
-    /// Completes the task: one `.success` haptic, the row blooms in its category color for
-    /// ~150 ms while it folds away, then Undo (which saves the version from before).
+    /// Completes the task with one `.success` haptic, a brief row exit and Undo.
     @discardableResult
     func complete(
         _ task: TaskItem, original: TaskItem? = nil, somedayIntent: Bool? = nil, dateEdits: Set<TaskDateField> = []
@@ -32,10 +30,14 @@ extension AppModel {
         let completed = mutation.after
         completionCount += 1
         if let index {
-            blooming[task.id] = BloomingTask(task: previous, index: index)
+            let entry = BloomingTask(task: previous, index: index)
+            blooming[task.id] = entry
+            let reduceMotion = UIAccessibility.isReduceMotionEnabled
+            let hold = reduceMotion ? TaskCompletionTiming.crossFade : TaskCompletionTiming.mark
             Task { [weak self] in
-                try? await Task.sleep(for: Self.bloomDuration)
-                withAnimation(.easeInOut(duration: 0.25)) {
+                try? await Task.sleep(for: .seconds(hold))
+                guard self?.blooming[task.id]?.token == entry.token else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: TaskCompletionTiming.exit)) {
                     self?.blooming[task.id] = nil
                 }
             }

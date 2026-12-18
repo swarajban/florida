@@ -163,8 +163,8 @@ final class AppModel {
     var layoutTransition: LayoutTransition?
     /// What `.` repeats.
     var lastAction: RepeatableAction?
-    /// Tasks just completed, whose rows leave with the bloom instead of a plain fade.
-    var completingTaskIds: Set<String> = []
+    var completingTasks: [String: TaskItem] = [:]
+    @ObservationIgnored var completionExits: [String: Task<Void, Never>] = [:]
     /// Bumped to ask the time grid to scroll; the grid owns its scroll position.
     var gridScrollRequest: GridScrollRequest?
     var taskPaneScrollRequest = 0

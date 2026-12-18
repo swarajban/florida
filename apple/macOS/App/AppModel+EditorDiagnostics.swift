@@ -7,6 +7,7 @@ struct EditorDiagnostics {
     var taskWrites = 0
     var queueChanges = 0
     var sounds = 0
+    var completionSelectionBeforeExit: String?
     var pendingRows = 0
     var syncApplied = false
 
@@ -16,6 +17,11 @@ struct EditorDiagnostics {
 }
 
 extension AppModel {
+    func recordCompletionSelection(departingTask: String) {
+        guard completingTasks[departingTask] != nil else { return }
+        if case .task(let id) = selection { editorDiagnostics?.completionSelectionBeforeExit = id }
+    }
+
     func installEditorDiagnosticsIfNeeded() throws {
         guard UserDefaults.standard.bool(forKey: "demoData"),
               UserDefaults.standard.bool(forKey: "uiEditorDiagnostics"), let database
