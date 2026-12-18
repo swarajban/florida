@@ -272,6 +272,67 @@ final class MacModeStateTests: XCTestCase {
     }
 
     @MainActor
+    func testNewEventKeyboardTimeGuestSaveAndCancel() {
+        continueAfterFailure = false
+        let app = launch(taskFixture: false)
+        addTeardownBlock { @MainActor in
+            self.capture(app, "event-keyboard-teardown")
+            app.terminate()
+        }
+        func check(_ condition: Bool, _ stage: String, line: UInt = #line) {
+            if !condition {
+                capture(app, "event-keyboard-\(stage)-failure")
+                print("Event keyboard smoke \(stage): sheet \(app.sheets.firstMatch.frame), " +
+                    "time \(element("event-quick-add-start", in: app).exists), guests \(app.textFields["event-guest-input"].exists)")
+            }
+            XCTAssertTrue(condition, stage, line: line)
+        }
+
+        app.typeKey("c", modifierFlags: .shift)
+        let input = app.textFields["event-quick-add-input"]
+        check(input.waitForExistence(timeout: 5), "open")
+        app.typeText("Keyboard walkthrough")
+        app.typeKey("2", modifierFlags: .command)
+        check(app.textFields["event-quick-add-start"].waitForExistence(timeout: 5), "time editor")
+        app.typeText("3pm-4:30pm")
+        app.typeKey("7", modifierFlags: .command)
+        app.typeText("keyboard-guest@example.com")
+        app.typeKey(.return, modifierFlags: [])
+        let guest = element("event-guest-keyboard-guest@example.com", in: app)
+        check(guest.waitForExistence(timeout: 5), "guest chip")
+        app.typeKey(.return, modifierFlags: .command)
+        check(input.waitForNonExistence(timeout: 5), "save")
+
+        app.typeKey("e", modifierFlags: .shift)
+        let savedTitle = app.textFields["event-editor-title"]
+        check(savedTitle.waitForExistence(timeout: 5) && savedTitle.value as? String == "Keyboard walkthrough", "saved title")
+        func timeLabel(_ hour: Int, _ minute: Int) -> String {
+            Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date())!
+                .formatted(.dateTime.hour().minute())
+        }
+        check(app.buttons["time-Starts"].value as? String == timeLabel(15, 0)
+            && app.buttons["time-Ends"].value as? String == timeLabel(16, 30), "saved time range")
+        check(guest.exists, "saved guest")
+        app.typeKey(.escape, modifierFlags: [])
+        check(savedTitle.waitForNonExistence(timeout: 5), "close full editor")
+
+        app.typeKey("c", modifierFlags: .shift)
+        if input.waitForExistence(timeout: 5) { app.typeKey("1", modifierFlags: .command) }
+        let date = app.textFields["event-quick-add-edit-date"]
+        let chip = app.buttons["event-quick-add-date"]
+        let dateVisible = date.waitForExistence(timeout: 5)
+        let separation = date.frame.minY - chip.frame.maxY
+        print("Event keyboard date anchoring: sheet \(app.sheets.firstMatch.frame), date \(date.frame), chip \(chip.frame)")
+        check(dateVisible && (0...32).contains(separation)
+            && app.sheets.firstMatch.frame.contains(date.frame), "anchored date field")
+        capture(app, "new-event-anchored-date")
+        app.typeKey(.escape, modifierFlags: [])
+        let editorClosedFirst = date.waitForNonExistence(timeout: 5) && input.exists
+        app.typeKey(.escape, modifierFlags: [])
+        check(editorClosedFirst && input.waitForNonExistence(timeout: 5), "Escape closes editor, then sheet")
+    }
+
+    @MainActor
     func testReturnAcceptsAIReviewInsteadOfSavingTheRawSentence() {
         continueAfterFailure = false
         let app = launch(extra: ["-uiInteractionAIReply", "YES"])

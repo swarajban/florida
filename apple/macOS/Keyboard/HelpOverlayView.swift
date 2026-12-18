@@ -53,6 +53,16 @@ struct HelpOverlayView: View {
                         }
                     }
                 }
+                Divider()
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("New Event sheet").font(.headline)
+                    Text(EventComposerKeys.shortcuts.map { "\($0.chord.shortcutLabel) \($0.label)" }.joined(separator: "  ·  "))
+                        .font(.callout)
+                        .accessibilityIdentifier("help-event-composer")
+                    Text("Tab / ⇧Tab move focus · ↑↓ adjust dates and times or select results · ↩ accept · ⌫ remove last guest")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(24)
             .frame(width: 880)

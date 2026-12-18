@@ -46,6 +46,21 @@ struct EventQuickAddSessionTests {
         #expect(session.draft.endAt == date("2026-11-12T19:00:00Z"))
     }
 
+    @Test func stagedTimeCorrectionDoesNotReplaceNewerTextOrGuestParsing() {
+        var current = session()
+        current.updateText("Design sync")
+        var correction = current
+        correction.moveStart(to: date("2026-11-12T23:00:00Z"))
+        current.updateText("Review agenda with guest@example.com")
+        current.applyScheduleCorrection(from: correction)
+        #expect(current.draft.title == "Review agenda")
+        #expect(current.draft.attendees == ["guest@example.com"])
+        #expect(current.draft.startAt == date("2026-11-12T23:00:00Z"))
+        #expect(current.draft.endAt == date("2026-11-12T23:30:00Z"))
+        current.updateText("Updated agenda")
+        #expect(current.draft.startAt == date("2026-11-12T23:00:00Z"))
+    }
+
     @Test func usesExistingCalendarOrderEvenWhenPrimaryHidden() throws {
         var session = session()
         session.updateText("Lunch today noon")
