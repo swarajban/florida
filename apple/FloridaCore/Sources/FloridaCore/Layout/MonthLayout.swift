@@ -15,6 +15,18 @@ public enum MonthLayout {
         calendar.startOfDay(for: calendar.date(byAdding: .month, value: months, to: date) ?? date)
     }
 
+    public static func start(of date: Date, calendar: Calendar) -> Date {
+        calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+    }
+
+    public static func pages(around month: Date, including destination: Date? = nil, calendar: Calendar) -> [Date] {
+        let center = start(of: month, calendar: calendar)
+        let previous = shifting(center, by: -1, calendar: calendar)
+        let next = shifting(center, by: 1, calendar: calendar)
+        let target = destination.map { start(of: $0, calendar: calendar) } ?? center
+        return [min(previous, target), center, max(next, target)]
+    }
+
     public static func coveredDays(
         start: Date, end: Date, allDay: Bool, in grid: Range<Date>, calendar: Calendar
     ) -> [Date] {

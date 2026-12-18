@@ -26,6 +26,7 @@ struct AgendaView: View {
     @State private var openedLaunchSheet = false
     @State private var doneForNowTask: TaskItem?
     @State private var movingTask: TaskItem?
+    @State private var settledMonthDay: Date?
     @State private var now = Date()
     @AppStorage(AgendaMode.storageKey, store: .florida) private var preferredMode: AgendaMode = .list
     @AppStorage("showTasksOnCalendar", store: .florida) private var showTasksOnCalendar = true
@@ -188,11 +189,12 @@ struct AgendaView: View {
     }
 
     private func datePickerButton(mode: AgendaMode) -> some View {
-        Button {
+        let day = mode == .month ? settledMonthDay ?? model.selectedDay : model.selectedDay
+        return Button {
             showsDayPicker = true
         } label: {
             HStack(spacing: 4) {
-                Text(model.selectedDay.formatted(headingDateFormat(mode: mode)))
+                Text(day.formatted(headingDateFormat(mode: mode)))
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.down")
@@ -204,7 +206,7 @@ struct AgendaView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Go to day")
-        .accessibilityValue(model.selectedDay.formatted(mode == .month ? headingDateFormat(mode: mode) :
+        .accessibilityValue(day.formatted(mode == .month ? headingDateFormat(mode: mode) :
             .dateTime.weekday(.wide).month(.wide).day().year()))
         .accessibilityHint("Opens a month calendar")
     }
@@ -345,14 +347,16 @@ struct AgendaView: View {
     @ViewBuilder
     private func content(mode: AgendaMode) -> some View {
         if mode == .month {
-            AgendaMonthGrid(
-                showTasksOnCalendar: showTasksOnCalendar,
-                onSelectDay: { day in
-                    model.select(day: day)
-                    preferredMode = .day
-                },
-                onSelectEvent: { selectedEvent = $0 },
-                onEditTask: { editingTask = $0 })
+            AgendaMonthCarousel(settledDay: $settledMonthDay) { month in
+                AgendaMonthGrid(
+                    month: month, showTasksOnCalendar: showTasksOnCalendar,
+                    onSelectDay: { day in
+                        model.select(day: day)
+                        preferredMode = .day
+                    },
+                    onSelectEvent: { selectedEvent = $0 },
+                    onEditTask: { editingTask = $0 })
+            }
         } else if let dayCount = mode.dayCount {
             DayGridView(
                 dayCount: dayCount, showTasksOnCalendar: showTasksOnCalendar,

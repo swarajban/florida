@@ -57,8 +57,7 @@ public enum DateNavigation {
             let start = startOfWeek(for: anchor, calendar: calendar)
             return start..<shift(start, by: 7, calendar: calendar)
         case .month:
-            let components = calendar.dateComponents([.year, .month], from: anchor)
-            let firstOfMonth = calendar.date(from: components) ?? startOfDay(anchor, calendar: calendar)
+            let firstOfMonth = MonthLayout.start(of: anchor, calendar: calendar)
             let start = startOfWeek(for: firstOfMonth, calendar: calendar)
             return start..<shift(start, by: MonthLayout.daysPerWeek * MonthLayout.weekCount, calendar: calendar)
         }

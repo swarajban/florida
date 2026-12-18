@@ -5,6 +5,7 @@ struct AgendaMonthGrid: View {
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .caption2) private var minimumRowHeight = 114.0
     @State private var snapshot: Snapshot?
+    let month: Date
     let showTasksOnCalendar: Bool
     let onSelectDay: (Date) -> Void
     let onSelectEvent: (CalendarEvent) -> Void
@@ -13,7 +14,7 @@ struct AgendaMonthGrid: View {
     var body: some View {
         let calendar = model.calendar
         let query = Query(
-            range: DateNavigation.visibleRange(for: .month, anchor: model.selectedDay, calendar: calendar),
+            range: DateNavigation.visibleRange(for: .month, anchor: month, calendar: calendar),
             calendar: calendar, includesTasks: showTasksOnCalendar)
         let weeks = MonthLayout.weeks(in: query.range, calendar: calendar)
         let chips = snapshot?.query == query ? snapshot?.days ?? [:] : [:]
@@ -68,7 +69,7 @@ struct AgendaMonthGrid: View {
 
     private func cell(_ day: Date, chips: DayChips) -> some View {
         let isToday = day == model.today
-        let inMonth = model.calendar.isDate(day, equalTo: model.selectedDay, toGranularity: .month)
+        let inMonth = model.calendar.isDate(day, equalTo: month, toGranularity: .month)
         let number = model.calendar.component(.day, from: day)
         let packing = MonthLayout.Packing(allDay: chips.allDay.count, timed: chips.timed.count)
         return ZStack(alignment: .topLeading) {
