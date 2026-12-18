@@ -2,16 +2,18 @@ import AppKit
 import FloridaKit
 import SwiftUI
 
-/// The menu bar extra's window: today's date, the rest of today's meetings and task blocks with
+/// Today's date, the rest of today's meetings and task blocks with
 /// a Join button per meeting, and a way back to the main window. Local data only.
 struct MenuBarAgendaView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
+    static let width: CGFloat = 340
+    let showMainWindow: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.clockNow.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
                 .font(.headline)
+                .accessibilityIdentifier("menu-bar-agenda-title")
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
@@ -50,18 +52,7 @@ struct MenuBarAgendaView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
-        .frame(width: 340)
-    }
-
-    /// Brings the existing main window forward, or opens one if it was closed.
-    private func showMainWindow() {
-        NSApplication.shared.activate()
-        // A closed window may linger unreleased; only a visible or minimized one is reused.
-        if let window = model.mainWindow, window.isVisible || window.isMiniaturized {
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            openWindow(id: FloridaMacApp.mainWindowID)
-        }
+        .frame(width: Self.width)
     }
 }
 
