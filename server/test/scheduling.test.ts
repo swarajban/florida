@@ -43,6 +43,20 @@ it('checks the next placement or work window without relying on a database query
   }, idle, [], [])).toBe(Date.parse('2026-11-09T17:00:00Z'))
 })
 
+it('checks when a Catch-up window first enters the far end of the horizon', () => {
+  const input = {
+    now: '2026-11-09T16:00:00Z', horizonDays: 28, routine: { timeZone: LA, blocks: [] }, tasks: [],
+    busy: [{ start: '2026-11-09T16:00:00Z', end: '2026-11-09T17:00:00Z' }],
+    catchUp: {
+      settings: { enabled: true, minutes: 30, windows: [{ days: [1], start: '08:20', end: '09:00' }] },
+      queue: [{ id: 'link', url: 'https://example.com', site: 'example.com', title: 'Link', estMinutes: 10 }],
+    },
+  }
+  const plan = schedule(input)
+  expect(plan.catchUpBlocks?.map((block) => block.id)).toEqual(['2026-11-16', '2026-11-23', '2026-11-30'])
+  expect(nextPlanCheck(input, plan, [], [])).toBe(Date.parse('2026-11-09T16:20:00Z'))
+})
+
 function routineBlockRow(id: string, over: Partial<RoutineBlockRow> = {}): RoutineBlockRow {
   return {
     id,

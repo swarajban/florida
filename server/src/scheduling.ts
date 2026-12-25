@@ -75,11 +75,20 @@ export function nextPlanCheck(input: SchedulerInput, plan: SchedulerResult, task
   const now = Date.parse(input.now)
   const zone = input.routine.timeZone
   const horizon = (input.horizonDays ?? 28) * DAY
+  const horizonEnd = now + horizon
   const today = localDate(now, zone)
   const nextMidnight = (ms: number, timeZone: string) =>
     zonedToUtc(dateFromDayNumber(dayNumber(localDate(ms, timeZone)) + 1), 0, timeZone)
-  let next = Math.min(nextMidnight(now, zone), nextMidnight(now + horizon, zone) - horizon)
+  let next = Math.min(nextMidnight(now, zone), nextMidnight(horizonEnd, zone) - horizon)
   if (plan.unscheduled.some((item) => item.reason !== 'no_allowed_block')) return now
+  if (plan.routine.some(({ start, end }) => Date.parse(start) < horizonEnd && Date.parse(end) > horizonEnd)) return now
+  if (input.catchUp?.settings.enabled && input.catchUp.queue.length > 0) {
+    const lastDay = localDate(horizonEnd, zone)
+    const window = input.catchUp.settings.windows.find((entry) => entry.days.includes(weekdayOf(lastDay)))
+    if (window !== undefined && zonedToUtc(lastDay, parseClock(window.end), zone) > horizonEnd) {
+      next = Math.min(next, zonedToUtc(lastDay, parseClock(window.start), zone) - horizon)
+    }
+  }
   for (const recurrenceZone of recurrenceZones) next = Math.min(next, nextMidnight(now, recurrenceZone))
   const weekday = weekdayResolver(input.routine, input.dayOverrides ?? [])(today)
   for (const block of input.routine.blocks) {
