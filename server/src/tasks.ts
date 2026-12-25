@@ -358,7 +358,7 @@ async function stopRecurrence(db: Db, task: TaskRow, now: Date): Promise<string 
 }
 
 /** Called in the scheduler transaction. No backfill after downtime and no duplicate occurrences. */
-export async function materializeRecurringTasks(db: Db, now: Date, horizonDays: number): Promise<void> {
+export async function materializeRecurringTasks(db: Db, now: Date, horizonDays: number): Promise<string[]> {
   await lockTaskRecurrences(db)
   const seriesRows = await db.select().from(taskRecurrences).where(isNull(taskRecurrences.deletedAt))
   for (const series of seriesRows) {
@@ -387,6 +387,7 @@ export async function materializeRecurringTasks(db: Db, now: Date, horizonDays: 
     }
     if (inserts.length > 0) await db.insert(tasks).values(inserts.map((row) => ({ ...row, updatedAt: writeTimestamp }))).onConflictDoNothing()
   }
+  return [...new Set(seriesRows.map((series) => series.rule.timeZone))]
 }
 
 /** Category deletion must move the template too, or future occurrences would recreate the old category. */

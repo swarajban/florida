@@ -10,14 +10,24 @@ import { createDb } from './db/client.js'
 import { GoogleSync } from './google/sync.js'
 import { refreshAllDayJudgments, repairLegacyJudgmentCursors } from './google/all-day-state.js'
 import { startJobs } from './jobs.js'
-import { archiveStaleLater, enrichLaterBatch } from './later-jobs.js'
+import { archiveStaleLater, createLaterRefresh } from './later-jobs.js'
 import { runScheduling } from './scheduling.js'
+import type { PlanTiming } from './scheduling.js'
 
 const config = loadConfig()
 const { db, close } = createDb(config.DATABASE_URL)
 const sync = new GoogleSync(db, config)
 const changes = new ChangeBus()
-const reschedule = (reason?: string) => runScheduling(db, config, new Date(), reason)
+let planTiming: PlanTiming | undefined
+const planCommitted = (timing: PlanTiming) => { planTiming = timing }
+const reschedule = async (reason?: string) => {
+  try {
+    return await runScheduling(db, config, new Date(), reason, planCommitted)
+  } catch (error) {
+    planTiming = undefined
+    throw error
+  }
+}
 const claude =
   config.ANTHROPIC_API_KEY === undefined ? undefined : { apiKey: config.ANTHROPIC_API_KEY, model: config.ANTHROPIC_MODEL }
 const briefWriter = claude === undefined ? undefined : new ClaudeBriefWriter(claude)
@@ -44,23 +54,32 @@ const replanLater = async () => {
     laterPlanning = false
   }
 }
-const app = createApp({ db, config, sync, reschedule, changes, laterChanged: () => { void replanLater() }, ...aiDeps })
+const later = createLaterRefresh(db, () => { void replanLater() })
+const laterChanged = (needsEnrichment: boolean) => {
+  void replanLater()
+  if (needsEnrichment) void later.refresh(true).catch((error: Error) => console.error('[jobs]', error.message))
+}
+const app = createApp({ db, config, sync, reschedule, changes, planCommitted, laterChanged, ...aiDeps })
 if (claude === undefined) console.log('[server] ANTHROPIC_API_KEY not set; /api/ai/* disabled')
 
 const server = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   console.log(`[server] listening on port ${info.port}, public URL ${config.PUBLIC_URL}`)
 })
+const briefs = briefWriter === undefined ? undefined : briefJob(db, briefWriter)
 const stopJobs = startJobs({
   sync,
   reschedule,
   changes,
   archiveLater: () => archiveStaleLater(db),
-  refreshLater: async () => {
-    if (await enrichLaterBatch(db) || laterDirty) await replanLater()
-  },
+  refreshLater: later.refresh,
+  laterPending: later.isPending,
+  planDue: (now) => planTiming === undefined || planTiming.nextReplanAt <= now,
   refreshAllDayJudgments: () => refreshAllDayJudgments(db),
   repairJudgmentCursors: () => repairLegacyJudgmentCursors(db),
-  ...(briefWriter === undefined ? {} : { ensureBriefs: briefJob(db, briefWriter) }),
+  ...(briefs === undefined ? {} : {
+    ensureBriefs: briefs,
+    briefDue: (now) => planTiming === undefined || briefs.isDue(now, planTiming.timeZone),
+  }),
 })
 
 let shuttingDown = false

@@ -57,6 +57,7 @@ let close: () => Promise<void>
 let app: Hono
 let notices = 0
 let nextRpcId = 1
+const planCommitted = vi.fn()
 
 const headers = {
   authorization: `Bearer ${config.API_TOKEN}`,
@@ -71,7 +72,7 @@ beforeAll(async () => {
   changes.subscribe(() => {
     notices += 1
   })
-  app = createApp({ db, config, sync: new FakeSync(), reschedule: (reason) => runScheduling(db, config, new Date(), reason), changes })
+  app = createApp({ db, config, sync: new FakeSync(), reschedule: (reason) => runScheduling(db, config, new Date(), reason), changes, planCommitted })
 })
 
 afterAll(async () => {
@@ -253,6 +254,16 @@ describe('Later tools', () => {
 })
 
 describe('task tools', () => {
+  it('only remembers plans from committed MCP batches', async () => {
+    const input = { id: randomUUID(), title: 'Plan timing test', durationMinutes: 30, categoryId: 'inbox' }
+    planCommitted.mockClear()
+    await data('create_task', { ...input, dryRun: true })
+    expect(planCommitted).not.toHaveBeenCalled()
+    await data('create_task', input)
+    expect(planCommitted).toHaveBeenCalledExactlyOnceWith({ timeZone: LA, nextReplanAt: expect.any(Number) })
+    await data('delete_task', { id: input.id })
+  })
+
   it('accepts sources, exposes them in reads, preserves omitted values, and updates and clears them', async () => {
     const id = 'mcp-source'
     const url = 'https://github.com/acme/app/issues/42'

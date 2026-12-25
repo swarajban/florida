@@ -19,7 +19,7 @@ import {
   unscheduled,
 } from '../src/db/schema.js'
 import type { EventRow, CategoryRow, ProjectPlacementRow, ProjectRow, RoutineBlockRow, TaskRow } from '../src/db/schema.js'
-import { blockingEventInterval, buildSchedulerInput, runScheduling, splitProjectTime } from '../src/scheduling.js'
+import { blockingEventInterval, buildSchedulerInput, nextPlanCheck, runScheduling, splitProjectTime } from '../src/scheduling.js'
 import { seed } from '../src/seed.js'
 import { createTestDb } from './db.js'
 import { FakeSync, testConfig } from './fixtures.js'
@@ -27,6 +27,21 @@ import { FakeSync, testConfig } from './fixtures.js'
 const NOW = new Date('2026-11-09T17:00:00Z')
 const T0 = new Date('2026-11-01T00:00:00Z')
 const LA = 'America/Los_Angeles'
+
+it('checks the next placement or work window without relying on a database query', () => {
+  const input = { now: '2026-11-09T16:00:00Z', routine: { timeZone: LA, blocks: [] }, busy: [], tasks: [] }
+  const idle = schedule(input)
+  const start = '2026-11-09T16:20:00Z'
+  const end = '2026-11-09T16:40:00Z'
+  const active = { ...idle, placements: [{ taskId: 'early', start, end, pinned: true }] }
+  expect(nextPlanCheck(input, active, [], [])).toBe(Date.parse(start))
+  expect(nextPlanCheck({ ...input, now: start }, active, [], [])).toBeLessThanOrEqual(Date.parse(end))
+  expect(nextPlanCheck({ ...input, now: end }, active, [], [])).toBe(Date.parse('2026-11-10T08:00:00Z'))
+  expect(nextPlanCheck(input, idle, [], ['America/New_York'])).toBe(Date.parse('2026-11-10T05:00:00Z'))
+  expect(nextPlanCheck({
+    ...input, routine: { timeZone: LA, blocks: [{ id: 'work', days: [1], start: '09:00', end: '17:00', allows: ['computer'] }] },
+  }, idle, [], [])).toBe(Date.parse('2026-11-09T17:00:00Z'))
+})
 
 function routineBlockRow(id: string, over: Partial<RoutineBlockRow> = {}): RoutineBlockRow {
   return {

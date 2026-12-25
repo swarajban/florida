@@ -31,6 +31,8 @@ export const laterPage = z.object({
 
 export const unreadLater = and(isNull(laterItems.archivedAt), isNull(laterItems.readAt), isNull(laterItems.deletedAt))!
 export const defaultLaterMinutes = (kind: LaterItemRow['kind']): number => kind === 'video' ? 10 : 5
+export const needsLaterEnrichment = (item: LaterItemRow): boolean =>
+  item.enrichedAt === null && item.archivedAt === null && item.deletedAt === null
 
 export function listLater(db: Db, { status, limit, offset }: z.infer<typeof laterPage>) {
   const state = status === 'archived' ? isNotNull(laterItems.archivedAt)
@@ -87,7 +89,7 @@ export async function setLaterState(db: Db, id: string, action: z.infer<typeof l
   return item
 }
 
-export function mountLater(app: Hono, db: Db, publish: () => void): void {
+export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean) => void): void {
   const path = '/api/later'
   app.get(path, async (c) => c.json({ items: await listLater(db, laterPage.extend({
     limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -96,12 +98,12 @@ export function mountLater(app: Hono, db: Db, publish: () => void): void {
   app.get(`${path}/:id`, async (c) => c.json(await getLater(db, c.req.param('id'))))
   app.put(`${path}/:id`, async (c) => {
     const item = await saveLater(db, laterId.parse(c.req.param('id')), laterPut.parse(await c.req.json()))
-    publish()
+    publish(needsLaterEnrichment(item))
     return c.json(item)
   })
   app.patch(`${path}/:id`, async (c) => {
     const item = await setLaterState(db, c.req.param('id'), laterAction.parse(await c.req.json()))
-    publish()
+    publish(needsLaterEnrichment(item))
     return c.json(item)
   })
   app.delete(`${path}/:id`, async (c) => {
@@ -109,7 +111,7 @@ export function mountLater(app: Hono, db: Db, publish: () => void): void {
     const [item] = await db.update(laterItems).set({ deletedAt: writeTimestamp, updatedAt: writeTimestamp })
       .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning({ id: laterItems.id })
     if (item === undefined) await getLater(db, id)
-    else publish()
+    else publish(false)
     return c.body(null, 204)
   })
 }

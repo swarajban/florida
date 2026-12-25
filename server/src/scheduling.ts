@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { DAY, MINUTE, dateFromDayNumber, dayNumber, isoDate, localDate, schedule, weekdayOf, zonedToUtc } from '@florida/scheduler'
+import { DAY, MINUTE, dateFromDayNumber, dayNumber, isoDate, localDate, parseClock, schedule, weekdayOf, weekdayResolver, zonedToUtc } from '@florida/scheduler'
 import type { Attention, Interval, Placement, RoutineBlock, SchedulerInput, SchedulerResult, Task } from '@florida/scheduler'
 import { and, eq, getTableColumns, gt, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
 import type { Config } from './config.js'
@@ -65,6 +65,42 @@ export interface ProjectTime {
 /** What a scheduler run produced: the scheduler's result for real tasks, plus project time. */
 export interface PlanResult extends SchedulerResult {
   projectPlacements: ProjectTime[]
+}
+
+export interface PlanTiming {
+  timeZone: string
+  nextReplanAt: number
+}
+
+export function nextPlanCheck(input: SchedulerInput, plan: SchedulerResult, tasks: TaskRow[], recurrenceZones: string[]): number {
+  const now = Date.parse(input.now)
+  const zone = input.routine.timeZone
+  const horizon = (input.horizonDays ?? 28) * DAY
+  const today = localDate(now, zone)
+  const nextMidnight = (ms: number, timeZone: string) =>
+    zonedToUtc(dateFromDayNumber(dayNumber(localDate(ms, timeZone)) + 1), 0, timeZone)
+  let next = Math.min(nextMidnight(now, zone), nextMidnight(now + horizon, zone) - horizon)
+  if (plan.unscheduled.some((item) => item.reason !== 'no_allowed_block')) return now
+  for (const recurrenceZone of recurrenceZones) next = Math.min(next, nextMidnight(now, recurrenceZone))
+  const weekday = weekdayResolver(input.routine, input.dayOverrides ?? [])(today)
+  for (const block of input.routine.blocks) {
+    if (block.optional || block.allows.length === 0 || weekday === undefined || !block.days.includes(weekday)) continue
+    if (zonedToUtc(today, parseClock(block.end), zone) > now) next = Math.min(next, zonedToUtc(today, parseClock(block.start), zone))
+  }
+  for (const { start, end } of [...plan.placements, ...plan.optional, ...(plan.catchUpBlocks ?? [])
+    .filter((block) => block.items.length > 0).map((block) => ({ start: block.startAt, end: block.endAt }))]) {
+    if (Date.parse(end) > now) next = Math.min(next, Date.parse(start))
+  }
+  for (const task of tasks) {
+    if (task.someday) continue
+    for (const date of [task.startAt, task.dueAt, task.pinnedStart, task.waitingUntil]) {
+      if (date === null) continue
+      const at = date.getTime()
+      if (at > now) next = Math.min(next, at)
+      if (at - horizon >= now) next = Math.min(next, at - horizon)
+    }
+  }
+  return next
 }
 
 /** The id the scheduler sees for a project's time in one week; never stored or sent to clients. */
@@ -383,11 +419,13 @@ export async function runScheduling(
   config: Pick<Config, 'HORIZON_DAYS'>,
   now: Date = new Date(),
   reason?: string,
+  onPlan?: (timing: PlanTiming) => void,
 ): Promise<PlanResult> {
-  return db.transaction(async (tx) => {
+  let timing: PlanTiming | undefined
+  const plan = await db.transaction(async (tx) => {
     // Without this a slow run that read stale tasks could commit after (and overwrite) a newer one.
     await tx.execute(sql.raw(SCHEDULER_LOCK_SQL))
-    await materializeRecurringTasks(tx, now, config.HORIZON_DAYS)
+    const recurrenceZones = await materializeRecurringTasks(tx, now, config.HORIZON_DAYS)
 
     const [preferences] = await tx.select().from(settings).where(eq(settings.id, SETTINGS_ID))
     const timeZone = preferences?.timeZone ?? 'UTC'
@@ -439,7 +477,9 @@ export async function runScheduling(
       queue: queue.map(({ kind, estMinutes, ...item }) => ({ ...item, estMinutes: estMinutes ?? defaultLaterMinutes(kind) })),
       previous: previousPlan?.catchUpBlocks ?? [],
     }
-    const { catchUpBlocks: storedCatchUpBlocks = [], ...result } = splitProjectTime(schedule(input), timeZone)
+    const scheduled = schedule(input)
+    if (onPlan !== undefined) timing = { timeZone, nextReplanAt: nextPlanCheck(input, scheduled, taskRows, recurrenceZones) }
+    const { catchUpBlocks: storedCatchUpBlocks = [], ...result } = splitProjectTime(scheduled, timeZone)
 
     const changes = placementChanges(previousRows, result.placements, { now, previousUnscheduled, unscheduled: result.unscheduled })
     await tx.delete(scheduleChanges).where(lt(scheduleChanges.updatedAt, sql`clock_timestamp() - interval '30 days'`))
@@ -518,4 +558,6 @@ export async function runScheduling(
     const catchUpBlocks = storedCatchUpBlocks.filter((block) => block.items.length > 0)
     return catchUpBlocks.length > 0 ? { ...result, catchUpBlocks } : result
   })
+  if (timing !== undefined) onPlan?.(timing)
+  return plan
 }

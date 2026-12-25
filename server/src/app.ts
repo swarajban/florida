@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { SchedulerResult } from '@florida/scheduler'
+import type { PlanTiming } from './scheduling.js'
 import { and, eq, getTableColumns, gt, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import { Hono } from 'hono'
@@ -84,7 +85,8 @@ export interface AppDeps {
   /** Interval between SSE keep-alive comments. Default 25 s. */
   sseHeartbeatMs?: number
   calendarPrefetchTimeoutMs?: number
-  laterChanged?: () => void
+  laterChanged?: (needsEnrichment: boolean) => void
+  planCommitted?: (timing: PlanTiming) => void
 }
 
 /** Columns of `google_accounts` that may leave the server (never the tokens). */
@@ -262,11 +264,15 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
   app.use('/mcp', requireToken)
 
   // Model Context Protocol endpoint for agents; the same token, the same store, the same scheduler.
-  const laterChanged = () => {
+  const laterChanged = (needsEnrichment: boolean) => {
     changes.publish()
-    deps.laterChanged?.()
+    deps.laterChanged?.(needsEnrichment)
   }
-  mountMcp(app, { db, reschedule, sync, publish: () => changes.publish(), laterChanged, horizonDays: config.HORIZON_DAYS, ...(deps.ai === undefined ? {} : { ai: deps.ai }) })
+  mountMcp(app, {
+    db, reschedule, sync, publish: () => changes.publish(), laterChanged, horizonDays: config.HORIZON_DAYS,
+    ...(deps.planCommitted === undefined ? {} : { planCommitted: deps.planCommitted }),
+    ...(deps.ai === undefined ? {} : { ai: deps.ai }),
+  })
   mountLater(app, db, laterChanged)
 
   // ---- Sync -------------------------------------------------------------------------------------
