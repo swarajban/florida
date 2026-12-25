@@ -1,6 +1,6 @@
-import { schedule } from '@florida/scheduler'
+import { DAY, schedule } from '@florida/scheduler'
 import { automaticDayReason } from '../src/all-day-blocking.js'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, getTableColumns, inArray, isNull } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import {
@@ -19,7 +19,7 @@ import {
   unscheduled,
 } from '../src/db/schema.js'
 import type { EventRow, CategoryRow, ProjectPlacementRow, ProjectRow, RoutineBlockRow, TaskRow } from '../src/db/schema.js'
-import { blockingEventInterval, buildSchedulerInput, nextPlanCheck, runScheduling, splitProjectTime } from '../src/scheduling.js'
+import { blockingEventInterval, buildSchedulerInput, loadBlockingEvents, localWeeks, nextPlanCheck, runScheduling, splitProjectTime } from '../src/scheduling.js'
 import { seed } from '../src/seed.js'
 import { createTestDb } from './db.js'
 import { FakeSync, testConfig } from './fixtures.js'
@@ -688,6 +688,53 @@ describe('splitProjectTime', () => {
 })
 
 describe('runScheduling', () => {
+  it('loads fewer, narrower blocker rows without changing the plan across time zones', async () => {
+    const { db, close } = await createTestDb()
+    try {
+      await db.insert(googleAccounts).values({ id: 'account', email: 'me@example.com', label: 'me', refreshTokenEnc: 'unused' })
+      await db.insert(calendars).values({ id: 'cal', accountId: 'account', googleId: 'work', summary: 'Work', accessRole: 'owner' })
+      const fixture = (id: string, start: string, end: string, fields: Partial<EventRow> = {}) => eventRow(id, {
+        startAt: new Date(start), endAt: new Date(end), description: 'Meeting notes. '.repeat(60),
+        attendees: Array.from({ length: 12 }, (_, i) => ({ email: `guest${i}@example.com` })),
+        ...fields,
+      })
+      await db.insert(events).values([
+        ...Array.from({ length: 120 }, (_, i) => fixture(`old-${i}`, '2026-01-01', '2026-01-02')),
+        fixture('future', '2026-12-25', '2026-12-26'),
+        fixture('starts-at-horizon-end', '2026-11-16T17:00Z', '2026-11-16T18:00Z'),
+        fixture('ends-at-week-start', '2026-11-07T08:00Z', '2026-11-08T08:00Z'),
+        fixture('spans-week-start', '2026-11-07T08:00Z', '2026-11-08T19:00Z'),
+        fixture('underway', '2026-11-09T16:00Z', '2026-11-09T19:00Z'),
+        fixture('day-start-shifts-back', '2026-11-17', '2026-11-18', { allDay: true, blocksDay: true }),
+        fixture('day-end-shifts-forward', '2026-11-07', '2026-11-08', { allDay: true, blocksDay: true }),
+        fixture('midweek-all-day', '2026-11-10', '2026-11-11', { allDay: true, blocksDay: true }),
+        fixture('multi-day-trip', '2026-11-11', '2026-11-14', { allDay: true, autoBlocksDay: true, blockingReason: 'Your trip' }),
+      ])
+      const before = await db.select(getTableColumns(events)).from(events)
+        .innerJoin(calendars, eq(events.calendarId, calendars.id))
+        .where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt)))
+      for (const timeZone of [LA, 'Pacific/Kiritimati']) {
+        const src = {
+          ...base, timeZone, horizonDays: 7, categories: [categoryRow('work')],
+          tasks: [taskRow('task', 'work'), taskRow('later', 'work', { startAt: new Date('2026-11-12') })],
+          routineBlocks: [...base.routineBlocks, routineBlockRow('commitment', {
+            days: [], allows: [], alternates: [{ day: 0, start: '10:00', end: '11:00' }, { day: 1, start: '10:00', end: '11:00' }],
+          })],
+        }
+        const after = await loadBlockingEvents(db, localWeeks(NOW.getTime(), timeZone, 1)[0]!.start, NOW.getTime() + 7 * DAY)
+        const oldPlan = schedule(buildSchedulerInput({ ...src, events: before }))
+        expect(oldPlan.placements).toHaveLength(2)
+        expect(schedule(buildSchedulerInput({ ...src, events: after }))).toEqual(oldPlan)
+        const bytes = (rows: unknown) => Buffer.byteLength(JSON.stringify(rows))
+        expect(after.length).toBeLessThan(10)
+        expect(bytes(after)).toBeLessThan(bytes(before) / 50)
+        console.log(`${timeZone} blocker query: ${before.length} → ${after.length} rows; ${bytes(before)} → ${bytes(after)} JSON bytes`)
+      }
+    } finally {
+      await close()
+    }
+  })
+
   it('uses blocking rather than visibility for all three calendar sources and reschedules when blocking changes', async () => {
     const { db, close } = await createTestDb()
     try {

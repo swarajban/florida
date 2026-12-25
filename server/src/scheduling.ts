@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { DAY, MINUTE, dateFromDayNumber, dayNumber, isoDate, localDate, parseClock, schedule, weekdayOf, weekdayResolver, zonedToUtc } from '@florida/scheduler'
 import type { Attention, Interval, Placement, RoutineBlock, SchedulerInput, SchedulerResult, Task } from '@florida/scheduler'
-import { and, eq, getTableColumns, gt, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import type { Config } from './config.js'
 import { DEFAULT_CATCH_UP } from './config.js'
 import type { Db } from './db/client.js'
@@ -26,7 +26,6 @@ import {
 import type {
   CategoryRow,
   DayOverrideRow,
-  EventRow,
   PlacementRow,
   ProjectPlacementRow,
   ProjectRow,
@@ -133,6 +132,39 @@ export function effectiveAttention(task: Pick<TaskRow, 'attention'>, project: Pi
   return task.attention ?? (project?.parallel === true ? 'shared' : 'full')
 }
 
+const blockingEventColumns = {
+  startAt: events.startAt,
+  endAt: events.endAt,
+  allDay: events.allDay,
+  blocksDay: events.blocksDay,
+  autoBlocksDay: events.autoBlocksDay,
+  blockingReason: events.blockingReason,
+  deletedAt: events.deletedAt,
+  status: events.status,
+  responseStatus: events.responseStatus,
+  eventType: events.eventType,
+  transparency: events.transparency,
+}
+
+type BlockingEvent = Pick<typeof events.$inferSelect, keyof typeof blockingEventColumns>
+
+/**
+ * Timed rows use exact overlap. All-day rows are dates encoded as UTC timestamps: flooring
+ * to a UTC date and then applying a local offset can move the start back by up to two days
+ * or the end forward by up to one. `blockingEventInterval` applies the exact rules.
+ */
+export function loadBlockingEvents(db: Db, start: number, end: number) {
+  const timed = and(eq(events.allDay, false), gt(events.endAt, new Date(start)), lt(events.startAt, new Date(end)))
+  const allDay = and(
+    eq(events.allDay, true),
+    gt(events.endAt, new Date(start - DAY)),
+    lt(events.startAt, new Date(end + 2 * DAY)),
+  )
+  return db.select(blockingEventColumns).from(events)
+    .innerJoin(calendars, eq(events.calendarId, calendars.id))
+    .where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt), or(timed, allDay)))
+}
+
 export interface SchedulerSources {
   now: Date
   horizonDays: number
@@ -141,7 +173,7 @@ export interface SchedulerSources {
   routineBlocks: RoutineBlockRow[]
   categories: CategoryRow[]
   tasks: TaskRow[]
-  events: EventRow[]
+  events: BlockingEvent[]
   /** The last run's output. Only a block underway at `now` is kept where it was. Omit for a fresh plan. */
   previous?: PlacementRow[]
   projects?: ProjectRow[]
@@ -155,7 +187,7 @@ export interface SchedulerSources {
   completedProjectTasks?: TaskRow[]
 }
 
-export function blockingEventInterval(event: EventRow, timeZone: string): Interval | undefined {
+export function blockingEventInterval(event: BlockingEvent, timeZone: string): Interval | undefined {
   if (event.deletedAt !== null || event.status === 'cancelled' || event.responseStatus === 'declined') return undefined
   if (event.allDay) {
     if (!(event.blocksDay ?? event.autoBlocksDay ?? event.eventType === 'outOfOffice')) return undefined
@@ -206,7 +238,7 @@ export function blockingEventInterval(event: EventRow, timeZone: string): Interv
 export function buildSchedulerInput(src: SchedulerSources): SchedulerInput {
   const nowMs = src.now.getTime()
   const horizonEnd = nowMs + src.horizonDays * DAY
-  const weekStart = localWeeks(nowMs, src.timeZone, 1)[0]?.start ?? nowMs
+  const weekStart = localWeeks(nowMs, src.timeZone, 1)[0]!.start
   const underway = (p: { startAt: Date; endAt: Date }): boolean => p.startAt.getTime() <= nowMs && p.endAt.getTime() > nowMs
 
   const blocks: RoutineBlock[] = src.routineBlocks
@@ -441,18 +473,14 @@ export async function runScheduling(
       .select()
       .from(tasks)
       .where(and(isNull(tasks.deletedAt), isNull(tasks.completedAt)))
-    const eventRows = await tx
-      .select(getTableColumns(events))
-      .from(events)
-      .innerJoin(calendars, eq(events.calendarId, calendars.id))
-      .where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt)))
+    const weekStart = localWeeks(now.getTime(), timeZone, 1)[0]!.start
+    const eventRows = await loadBlockingEvents(tx, weekStart, now.getTime() + config.HORIZON_DAYS * DAY)
     const previousRows = await tx.select().from(placements)
     const previousUnscheduled = await tx.select().from(unscheduled)
     const projectRows = await tx.select().from(projects).where(isNull(projects.deletedAt))
     const overrideRows = await tx.select().from(dayOverrides).where(isNull(dayOverrides.deletedAt))
     await tx.delete(projectPlacements).where(lt(projectPlacements.endAt, new Date(now.getTime() - PROJECT_TIME_RETENTION)))
     const projectPlacementRows = await tx.select().from(projectPlacements)
-    const weekStart = localWeeks(now.getTime(), timeZone, 1)[0]?.start ?? now.getTime()
     const completedProjectTasks = await tx
       .select()
       .from(tasks)

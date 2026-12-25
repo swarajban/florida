@@ -23,7 +23,7 @@ export async function learnAccountProfiles(db: Db, items: readonly ProfileMetada
       const profile = profiles.find((p) => p.email.toLowerCase() === email)
       if (profile === undefined || profile.displayName !== null) continue
       const [updated] = await db.update(googleAccounts).set({ displayName: name, updatedAt: sql`greatest(${writeTimestamp}, ${now.toISOString()}::timestamptz)` })
-        .where(and(eq(googleAccounts.id, profile.id), isNull(googleAccounts.displayName))).returning()
+        .where(and(eq(googleAccounts.id, profile.id), isNull(googleAccounts.displayName))).returning({ displayName: googleAccounts.displayName })
       const stored = updated ?? (await db.select({ displayName: googleAccounts.displayName }).from(googleAccounts)
         .where(eq(googleAccounts.id, profile.id)))[0]
       if (stored?.displayName != null) {
@@ -62,7 +62,15 @@ export async function refreshAllDayJudgments(db: Db, now: Date = new Date()): Pr
             )`))
           await learnAccountProfiles(tx, metadata, now, profiles)
         }
-        const rows = await tx.select({ event: events, calendar: calendars, version: sql<string>`${events.updatedAt}::text` }).from(events)
+        const rows = await tx.select({
+          event: {
+            id: events.id, allDay: events.allDay, eventType: events.eventType, summary: events.summary,
+            description: events.description, startAt: events.startAt, endAt: events.endAt,
+            autoBlocksDay: events.autoBlocksDay, blockingReason: events.blockingReason,
+          },
+          calendar: { accountId: calendars.accountId, googleId: calendars.googleId, summary: calendars.summary },
+          version: sql<string>`${events.updatedAt}::text`,
+        }).from(events)
           .innerJoin(calendars, eq(events.calendarId, calendars.id))
           .where(and(eq(events.allDay, true), isNull(events.deletedAt)))
         const changes = []
