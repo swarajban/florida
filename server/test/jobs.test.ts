@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { startJobs } from '../src/jobs.js'
+import { nextPlanCheck } from '../src/scheduling.js'
 
 const MINUTE = 60_000
 const emptyPlan = { placements: [], unscheduled: [], optional: [], routine: [], missed: [], capacity: [] }
@@ -59,6 +60,52 @@ describe('automatic judgment background job', () => {
 })
 
 describe('shared background tick', () => {
+  it.each([false, true])('leaves horizon-only work to the hourly pass (slipped placement: %s)', async (slipped) => {
+    vi.useFakeTimers()
+    const start = Date.parse('2026-12-25T02:00:00Z')
+    vi.setSystemTime(start)
+    const calls: string[] = []
+    let nextReplanAt = start
+    const stop = startJobs({
+      sync: {
+        ensureAllWatches: async () => { calls.push('watches') },
+        syncAll: async () => { calls.push('sync') },
+      },
+      refreshLater: async () => { calls.push('later') },
+      ensureBriefs: async () => { calls.push('briefs'); return [] },
+      briefDue: () => false,
+      planDue: (now) => now >= nextReplanAt,
+      reschedule: async () => {
+        calls.push('plan')
+        const plan = {
+          ...emptyPlan,
+          unscheduled: [{ taskId: 'full-horizon', reason: 'no_fit_in_horizon' as const, unplacedMinutes: 30 }],
+          placements: slipped && Date.now() < start + 15 * MINUTE ? [{
+            taskId: 'already-placed', pinned: false, start: '2026-12-25T02:06:00Z', end: '2026-12-25T02:12:00Z',
+          }] : [],
+        }
+        nextReplanAt = nextPlanCheck({
+          now: new Date().toISOString(),
+          routine: { timeZone: 'UTC', blocks: [] }, busy: [], tasks: [],
+        }, plan, [], [])
+        return plan
+      },
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(calls.splice(0)).toEqual(['watches', 'sync', 'later', 'plan', 'briefs'])
+      await vi.advanceTimersByTimeAsync(15 * MINUTE - 5_000)
+      expect(calls.splice(0)).toEqual(slipped ? ['plan'] : [])
+      await vi.advanceTimersByTimeAsync(45 * MINUTE - 1)
+      expect(calls).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls).toEqual(['sync', 'later', 'plan', 'briefs'])
+    } finally {
+      stop()
+      vi.useRealTimers()
+    }
+  })
+
   it('does no database job between startup and the hourly boundary when nothing is due', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
