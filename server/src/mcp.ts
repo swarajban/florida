@@ -13,7 +13,8 @@ import { latestBriefs } from './briefs.js'
 import { categoriesWithExamples, categoryListOrder, defaultTimeZone, INBOX_CATEGORY_ID } from './db/queries.js'
 import { writeTimestamp } from './db/sync-clock.js'
 import { syncCursor } from './db/sync-clock.js'
-import { blockingEventInterval, localWeeks, runScheduling } from './scheduling.js'
+import { blockingEventInterval, loadBlockingEvents, localWeeks, runScheduling } from './scheduling.js'
+import type { PlanTiming } from './scheduling.js'
 import { placementChanges } from './schedule-changes.js'
 import type { TaskParser } from './ai/parse-task.js'
 import type { CalendarSyncService } from './google/sync.js'
@@ -62,7 +63,7 @@ import {
   upsertTask,
   lockTaskRecurrences,
 } from './tasks.js'
-import { laterCapture, laterId, laterPage, listLater, saveLater, setLaterState } from './later.js'
+import { laterCapture, laterId, laterPage, listLater, needsLaterEnrichment, saveLater, setLaterState } from './later.js'
 import { badRequest, calendarDate, formatCalendarDate, isoInstant, notFound, parseCalendarDate, timeZone } from './validation.js'
 
 export interface McpDeps {
@@ -73,7 +74,8 @@ export interface McpDeps {
   ai?: TaskParser
   horizonDays?: number
   publish?: () => void
-  laterChanged?: () => void
+  laterChanged?: (needsEnrichment: boolean) => void
+  planCommitted?: (timing: PlanTiming) => void
 }
 
 const SERVER_INFO = { name: 'florida', version: '0.1.0' }
@@ -159,7 +161,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, ({ id, ...body }) => run(async () => {
     const item = await saveLater(db, id ?? randomUUID(), { ...body, source: 'mcp' })
-    laterChanged?.()
+    laterChanged?.(needsLaterEnrichment(item))
     return ok({ item })
   }))
 
@@ -179,7 +181,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     }, ({ id }) => run(async () => {
       const item = await setLaterState(db, id, { action })
-      laterChanged?.()
+      laterChanged?.(needsLaterEnrichment(item))
       return ok({ item })
     }))
   }
@@ -240,7 +242,9 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     if (Date.parse(end) <= Date.parse(start) || Date.parse(end) - Date.parse(start) > 31 * 86400000) throw badRequest('Expected a positive range of at most 31 days after applying deadline')
     const blocks = await db.select().from(routineBlocks).where(isNull(routineBlocks.deletedAt))
     const overrides = await db.select().from(dayOverrides).where(isNull(dayOverrides.deletedAt))
-    const eventRows = await db.select(getTableColumns(events)).from(events).innerJoin(calendars, eq(events.calendarId, calendars.id)).where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt)))
+    const firstWeek = localWeeks(Date.parse(start), timeZone, 1)[0]!
+    const lastWeek = localWeeks(Date.parse(end), timeZone, 1)[0]!
+    const eventRows = await loadBlockingEvents(db, firstWeek.start, lastWeek.end)
     const planned = includeScheduledTasks ? [...await db.select().from(placements), ...await db.select().from(projectPlacements)] : []
     const [storedPlan] = await db.select().from(planSummary)
     const commitments = storedPlan === undefined ? undefined : await db.select().from(routineOccurrences)
@@ -750,16 +754,24 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       })
     }
     let result: CallToolResult | undefined
+    let timing: PlanTiming | undefined
     try {
       await db.transaction(async (tx) => {
         const results = await apply(tx)
-        result = response(results, await runScheduling(tx, { HORIZON_DAYS: deps.horizonDays ?? 30 }, new Date(), single ? writeReason(operations[0]!.tool) : 'rescheduled due to batch update'))
+        result = response(results, await runScheduling(
+          tx, { HORIZON_DAYS: deps.horizonDays ?? 30 }, new Date(),
+          single ? writeReason(operations[0]!.tool) : 'rescheduled due to batch update',
+          (state) => { timing = state },
+        ))
         if (dryRun) throw rollback
       })
     } catch (error) {
       if (error !== rollback) throw error
     }
-    if (!dryRun) deps.publish?.()
+    if (!dryRun) {
+      if (timing !== undefined) deps.planCommitted?.(timing)
+      deps.publish?.()
+    }
     return result!
   }
 

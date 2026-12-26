@@ -694,7 +694,10 @@ describe('briefs', () => {
         },
       }
       const job = briefJob(fresh.db, down)
+      expect(job.isDue(new Date('2026-11-09T16:29:00Z'), 'America/Los_Angeles')).toBe(false)
+      expect(job.isDue(new Date('2026-11-09T16:30:00Z'), 'America/Los_Angeles')).toBe(true)
       await expect(job(new Date('2026-11-09T16:30:00Z'))).rejects.toBeInstanceOf(ClaudeError)
+      expect(job.isDue(new Date('2026-11-09T17:29:00Z'), 'America/Los_Angeles')).toBe(false)
       expect(await job(new Date('2026-11-09T16:40:00Z'))).toEqual([])
       expect(await job(new Date('2026-11-09T17:29:00Z'))).toEqual([])
       expect(calls).toBe(1)

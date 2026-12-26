@@ -400,9 +400,21 @@ export async function generateBrief(db: Db, writer: BriefWriter, kind: BriefKind
  * clients to pull. Safe to call often: a brief that exists is left alone.
  */
 export async function ensureBriefs(db: Db, writer: BriefWriter, now: Date = new Date()): Promise<BriefRow[]> {
-  const timeZone = await defaultTimeZone(db)
+  return writeMissingBriefs(db, writer, now, dueBriefs(now, await defaultTimeZone(db)))
+}
+
+function dueBriefs(now: Date, timeZone: string): { kind: BriefKind; date: string; since?: Date }[] {
   const parts = localParts(now.getTime(), timeZone)
   const minute = parts.hour * 60 + parts.minute
+  const due: ReturnType<typeof dueBriefs> = []
+  if (minute >= DAILY_AT) due.push({ kind: 'daily', date: isoDate(parts) })
+  if (weekdayOf(parts) === 0 && minute >= WEEKLY_AT) {
+    due.push({ kind: 'weekly', date: reviewWeekOf(now, timeZone), since: new Date(zonedToUtc(parts, 0, timeZone)) })
+  }
+  return due
+}
+
+async function writeMissingBriefs(db: Db, writer: BriefWriter, now: Date, due: ReturnType<typeof dueBriefs>): Promise<BriefRow[]> {
   const exists = async (kind: BriefKind, date: string, since?: Date) =>
     (
       await db
@@ -411,12 +423,10 @@ export async function ensureBriefs(db: Db, writer: BriefWriter, now: Date = new 
         .where(and(eq(briefs.kind, kind), eq(briefs.date, date), since === undefined ? undefined : gte(briefs.updatedAt, since)))
     ).length > 0
   const written: BriefRow[] = []
-  if (minute >= DAILY_AT && !(await exists('daily', isoDate(parts)))) written.push(await generateBrief(db, writer, 'daily', now))
   // A review asked for during the week is filed under the same Sunday and covers only part of
   // the week, so it does not stand in for this one: only a review written since the week ended does.
-  const weekEnded = new Date(zonedToUtc(parts, 0, timeZone))
-  if (weekdayOf(parts) === 0 && minute >= WEEKLY_AT && !(await exists('weekly', reviewWeekOf(now, timeZone), weekEnded))) {
-    written.push(await generateBrief(db, writer, 'weekly', now))
+  for (const { kind, date, since } of due) {
+    if (!(await exists(kind, date, since))) written.push(await generateBrief(db, writer, kind, now))
   }
   return written
 }
@@ -425,20 +435,29 @@ export async function ensureBriefs(db: Db, writer: BriefWriter, now: Date = new 
 const BRIEF_RETRY_AFTER = 60 * MINUTE
 
 /**
- * `ensureBriefs` for the periodic job. The job runs every few minutes, and a brief that failed is
- * still missing on the next run, so a failure is followed by an hour without a request.
+ * Tracks which local brief periods have already been checked, without querying the database.
+ * A failure is followed by an hour without a request.
  */
-export function briefJob(db: Db, writer: BriefWriter): (now?: Date) => Promise<BriefRow[]> {
+export function briefJob(db: Db, writer: BriefWriter) {
   let retryAt = 0
-  return async (now = new Date()) => {
+  const checked = new Map<BriefKind, string>()
+  const run = async (now = new Date()): Promise<BriefRow[]> => {
     if (now.getTime() < retryAt) return []
     try {
-      return await ensureBriefs(db, writer, now)
+      const timeZone = await defaultTimeZone(db)
+      const due = dueBriefs(now, timeZone)
+      const written = await writeMissingBriefs(db, writer, now, due)
+      for (const { kind, date } of due) checked.set(kind, `${timeZone}:${date}`)
+      return written
     } catch (err) {
       retryAt = now.getTime() + BRIEF_RETRY_AFTER
       throw err
     }
   }
+  return Object.assign(run, {
+    isDue: (now: Date, timeZone: string): boolean =>
+      now.getTime() >= retryAt && dueBriefs(now, timeZone).some(({ kind, date }) => checked.get(kind) !== `${timeZone}:${date}`),
+  })
 }
 
 /** The newest brief of each kind, daily first; what `/api/sync` sends. */

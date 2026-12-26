@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { DAY, MINUTE, dateFromDayNumber, dayNumber, isoDate, localDate, schedule, weekdayOf, zonedToUtc } from '@florida/scheduler'
+import { DAY, MINUTE, dateFromDayNumber, dayNumber, isoDate, localDate, parseClock, schedule, weekdayOf, weekdayResolver, zonedToUtc } from '@florida/scheduler'
 import type { Attention, Interval, Placement, RoutineBlock, SchedulerInput, SchedulerResult, Task } from '@florida/scheduler'
-import { and, eq, getTableColumns, gt, gte, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import type { Config } from './config.js'
 import { DEFAULT_CATCH_UP } from './config.js'
 import type { Db } from './db/client.js'
@@ -26,7 +26,6 @@ import {
 import type {
   CategoryRow,
   DayOverrideRow,
-  EventRow,
   PlacementRow,
   ProjectPlacementRow,
   ProjectRow,
@@ -67,6 +66,39 @@ export interface PlanResult extends SchedulerResult {
   projectPlacements: ProjectTime[]
 }
 
+export interface PlanTiming {
+  timeZone: string
+  nextReplanAt: number
+}
+
+export function nextPlanCheck(input: SchedulerInput, plan: SchedulerResult, tasks: TaskRow[], recurrenceZones: string[]): number {
+  const now = Date.parse(input.now)
+  const zone = input.routine.timeZone
+  const today = localDate(now, zone)
+  const nextMidnight = (ms: number, timeZone: string) =>
+    zonedToUtc(dateFromDayNumber(dayNumber(localDate(ms, timeZone)) + 1), 0, timeZone)
+  let next = nextMidnight(now, zone)
+  for (const recurrenceZone of recurrenceZones) next = Math.min(next, nextMidnight(now, recurrenceZone))
+  const weekday = weekdayResolver(input.routine, input.dayOverrides ?? [])(today)
+  for (const block of input.routine.blocks) {
+    if (block.optional || block.allows.length === 0 || weekday === undefined || !block.days.includes(weekday)) continue
+    if (zonedToUtc(today, parseClock(block.end), zone) > now) next = Math.min(next, zonedToUtc(today, parseClock(block.start), zone))
+  }
+  for (const { start, end } of [...plan.placements, ...plan.optional, ...(plan.catchUpBlocks ?? [])
+    .filter((block) => block.items.length > 0).map((block) => ({ start: block.startAt, end: block.endAt }))]) {
+    if (Date.parse(end) > now) next = Math.min(next, Date.parse(start))
+  }
+  for (const task of tasks) {
+    if (task.someday) continue
+    for (const date of [task.startAt, task.dueAt, task.pinnedStart, task.waitingUntil]) {
+      if (date === null) continue
+      const at = date.getTime()
+      if (at > now) next = Math.min(next, at)
+    }
+  }
+  return next
+}
+
 /** The id the scheduler sees for a project's time in one week; never stored or sent to clients. */
 function projectTimeId(weekOf: string, projectId: string): string {
   return `${PROJECT_TIME_PREFIX}${weekOf}:${projectId}`
@@ -97,6 +129,39 @@ export function effectiveAttention(task: Pick<TaskRow, 'attention'>, project: Pi
   return task.attention ?? (project?.parallel === true ? 'shared' : 'full')
 }
 
+const blockingEventColumns = {
+  startAt: events.startAt,
+  endAt: events.endAt,
+  allDay: events.allDay,
+  blocksDay: events.blocksDay,
+  autoBlocksDay: events.autoBlocksDay,
+  blockingReason: events.blockingReason,
+  deletedAt: events.deletedAt,
+  status: events.status,
+  responseStatus: events.responseStatus,
+  eventType: events.eventType,
+  transparency: events.transparency,
+}
+
+type BlockingEvent = Pick<typeof events.$inferSelect, keyof typeof blockingEventColumns>
+
+/**
+ * Timed rows use exact overlap. All-day rows are dates encoded as UTC timestamps: flooring
+ * to a UTC date and then applying a local offset can move the start back by up to two days
+ * or the end forward by up to one. `blockingEventInterval` applies the exact rules.
+ */
+export function loadBlockingEvents(db: Db, start: number, end: number) {
+  const timed = and(eq(events.allDay, false), gt(events.endAt, new Date(start)), lt(events.startAt, new Date(end)))
+  const allDay = and(
+    eq(events.allDay, true),
+    gt(events.endAt, new Date(start - DAY)),
+    lt(events.startAt, new Date(end + 2 * DAY)),
+  )
+  return db.select(blockingEventColumns).from(events)
+    .innerJoin(calendars, eq(events.calendarId, calendars.id))
+    .where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt), or(timed, allDay)))
+}
+
 export interface SchedulerSources {
   now: Date
   horizonDays: number
@@ -105,7 +170,7 @@ export interface SchedulerSources {
   routineBlocks: RoutineBlockRow[]
   categories: CategoryRow[]
   tasks: TaskRow[]
-  events: EventRow[]
+  events: BlockingEvent[]
   /** The last run's output. Only a block underway at `now` is kept where it was. Omit for a fresh plan. */
   previous?: PlacementRow[]
   projects?: ProjectRow[]
@@ -119,7 +184,7 @@ export interface SchedulerSources {
   completedProjectTasks?: TaskRow[]
 }
 
-export function blockingEventInterval(event: EventRow, timeZone: string): Interval | undefined {
+export function blockingEventInterval(event: BlockingEvent, timeZone: string): Interval | undefined {
   if (event.deletedAt !== null || event.status === 'cancelled' || event.responseStatus === 'declined') return undefined
   if (event.allDay) {
     if (!(event.blocksDay ?? event.autoBlocksDay ?? event.eventType === 'outOfOffice')) return undefined
@@ -170,7 +235,7 @@ export function blockingEventInterval(event: EventRow, timeZone: string): Interv
 export function buildSchedulerInput(src: SchedulerSources): SchedulerInput {
   const nowMs = src.now.getTime()
   const horizonEnd = nowMs + src.horizonDays * DAY
-  const weekStart = localWeeks(nowMs, src.timeZone, 1)[0]?.start ?? nowMs
+  const weekStart = localWeeks(nowMs, src.timeZone, 1)[0]!.start
   const underway = (p: { startAt: Date; endAt: Date }): boolean => p.startAt.getTime() <= nowMs && p.endAt.getTime() > nowMs
 
   const blocks: RoutineBlock[] = src.routineBlocks
@@ -383,11 +448,13 @@ export async function runScheduling(
   config: Pick<Config, 'HORIZON_DAYS'>,
   now: Date = new Date(),
   reason?: string,
+  onPlan?: (timing: PlanTiming) => void,
 ): Promise<PlanResult> {
-  return db.transaction(async (tx) => {
+  let timing: PlanTiming | undefined
+  const plan = await db.transaction(async (tx) => {
     // Without this a slow run that read stale tasks could commit after (and overwrite) a newer one.
     await tx.execute(sql.raw(SCHEDULER_LOCK_SQL))
-    await materializeRecurringTasks(tx, now, config.HORIZON_DAYS)
+    const recurrenceZones = await materializeRecurringTasks(tx, now, config.HORIZON_DAYS)
 
     const [preferences] = await tx.select().from(settings).where(eq(settings.id, SETTINGS_ID))
     const timeZone = preferences?.timeZone ?? 'UTC'
@@ -403,18 +470,14 @@ export async function runScheduling(
       .select()
       .from(tasks)
       .where(and(isNull(tasks.deletedAt), isNull(tasks.completedAt)))
-    const eventRows = await tx
-      .select(getTableColumns(events))
-      .from(events)
-      .innerJoin(calendars, eq(events.calendarId, calendars.id))
-      .where(and(eq(calendars.blocksScheduling, true), isNull(events.deletedAt)))
+    const weekStart = localWeeks(now.getTime(), timeZone, 1)[0]!.start
+    const eventRows = await loadBlockingEvents(tx, weekStart, now.getTime() + config.HORIZON_DAYS * DAY)
     const previousRows = await tx.select().from(placements)
     const previousUnscheduled = await tx.select().from(unscheduled)
     const projectRows = await tx.select().from(projects).where(isNull(projects.deletedAt))
     const overrideRows = await tx.select().from(dayOverrides).where(isNull(dayOverrides.deletedAt))
     await tx.delete(projectPlacements).where(lt(projectPlacements.endAt, new Date(now.getTime() - PROJECT_TIME_RETENTION)))
     const projectPlacementRows = await tx.select().from(projectPlacements)
-    const weekStart = localWeeks(now.getTime(), timeZone, 1)[0]?.start ?? now.getTime()
     const completedProjectTasks = await tx
       .select()
       .from(tasks)
@@ -439,7 +502,9 @@ export async function runScheduling(
       queue: queue.map(({ kind, estMinutes, ...item }) => ({ ...item, estMinutes: estMinutes ?? defaultLaterMinutes(kind) })),
       previous: previousPlan?.catchUpBlocks ?? [],
     }
-    const { catchUpBlocks: storedCatchUpBlocks = [], ...result } = splitProjectTime(schedule(input), timeZone)
+    const scheduled = schedule(input)
+    if (onPlan !== undefined) timing = { timeZone, nextReplanAt: nextPlanCheck(input, scheduled, taskRows, recurrenceZones) }
+    const { catchUpBlocks: storedCatchUpBlocks = [], ...result } = splitProjectTime(scheduled, timeZone)
 
     const changes = placementChanges(previousRows, result.placements, { now, previousUnscheduled, unscheduled: result.unscheduled })
     await tx.delete(scheduleChanges).where(lt(scheduleChanges.updatedAt, sql`clock_timestamp() - interval '30 days'`))
@@ -518,4 +583,6 @@ export async function runScheduling(
     const catchUpBlocks = storedCatchUpBlocks.filter((block) => block.items.length > 0)
     return catchUpBlocks.length > 0 ? { ...result, catchUpBlocks } : result
   })
+  if (timing !== undefined) onPlan?.(timing)
+  return plan
 }

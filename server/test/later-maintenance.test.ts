@@ -1,10 +1,12 @@
 import { eq, sql } from 'drizzle-orm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createApp } from '../src/app.js'
 import { laterItems } from '../src/db/schema.js'
-import { archiveStaleLater, enrichLaterBatch } from '../src/later-jobs.js'
+import { archiveStaleLater, createLaterRefresh, enrichPendingLater } from '../src/later-jobs.js'
 import { isPublicLaterAddress, parseLaterMetadata } from '../src/later-metadata.js'
 import { saveLater, setLaterState } from '../src/later.js'
 import { createTestDb } from './db.js'
+import { FakeSync, testConfig as config } from './fixtures.js'
 
 const url = 'https://example.com/story'
 const capture = { url, title: 'Saved title', site: 'example.com', kind: 'article' as const, estMinutes: null }
@@ -45,11 +47,60 @@ it('enriches once and preserves a concurrent read action', async () => {
       await setLaterState(db, 'saved', { action: 'read' })
       return parse('<title>Fetched &amp; decoded</title><article>Story.</article>')
     }
-    expect(await enrichLaterBatch(db, enrich)).toBe(true)
-    expect(await enrichLaterBatch(db, enrich)).toBe(false)
+    expect(await enrichPendingLater(db, enrich)).toBe(true)
+    expect(await enrichPendingLater(db, enrich)).toBe(false)
     const [row] = await db.select().from(laterItems).where(eq(laterItems.id, 'saved'))
     expect(row).toMatchObject({ title: 'Fetched & decoded', estMinutes: 1, readAt: expect.any(Date), enrichedAt: expect.any(Date), archivedAt: null })
   } finally {
+    await close()
+  }
+})
+
+it('drains Later in batches and handles REST and MCP writes without a tick', async () => {
+  const { db, close } = await createTestDb()
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  const gate = Promise.withResolvers<void>()
+  try {
+    const onEnriched = vi.fn()
+    const enrich = vi.fn(async () => {
+      await gate.promise
+      return parse('<title>Fetched</title>')
+    })
+    const later = createLaterRefresh(db, onEnriched, enrich)
+    let refresh: Promise<void> | undefined
+    const laterChanged = vi.fn((pending: boolean) => { if (pending) refresh = later.refresh(true) })
+    const app = createApp({
+      db, config, sync: new FakeSync(), reschedule: async () => ({ placements: [], unscheduled: [], optional: [], routine: [], missed: [], capacity: [] }),
+      laterChanged,
+    })
+    const headers = { authorization: `Bearer ${config.API_TOKEN}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
+    const saved = (id: string, state?: { action: string }) => app.request(`/api/later/${id}`, {
+      method: 'PUT', headers, body: JSON.stringify({ url, state }),
+    })
+    const now = Date.now()
+    expect((await saved('rest')).status).toBe(200)
+    expect(refresh).toBeDefined()
+    const mcp = await app.request('/mcp', {
+      method: 'POST', headers, body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'save_later', arguments: { id: 'mcp', url } },
+      }),
+    })
+    expect(await mcp.json()).toMatchObject({ result: { structuredContent: { item: { id: 'mcp' } } } })
+    expect(laterChanged.mock.calls).toEqual([[true], [true]])
+    for (const id of ['third', 'fourth', 'fifth', 'sixth']) expect((await saved(id)).status).toBe(200)
+    expect((await saved('restored', { action: 'archive' })).status).toBe(200)
+    expect((await app.request('/api/later/restored', {
+      method: 'PATCH', headers, body: JSON.stringify({ action: 'later' }),
+    })).status).toBe(200)
+    gate.resolve()
+    await refresh
+    expect(Date.now()).toBe(now)
+    expect(enrich).toHaveBeenCalledTimes(7)
+    expect(onEnriched).toHaveBeenCalledTimes(1)
+    expect((await db.select().from(laterItems)).map((row) => row.title)).toEqual(Array(7).fill('Fetched'))
+  } finally {
+    gate.resolve()
+    vi.useRealTimers()
     await close()
   }
 })

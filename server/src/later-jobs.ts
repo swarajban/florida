@@ -13,18 +13,54 @@ export async function archiveStaleLater(db: Db, now = new Date()): Promise<boole
   return archived.length > 0
 }
 
-export async function enrichLaterBatch(db: Db, fetchMetadata = fetchLaterMetadata): Promise<boolean> {
+export async function enrichPendingLater(db: Db, fetchMetadata = fetchLaterMetadata): Promise<boolean> {
   const livePending = and(isNull(laterItems.deletedAt), isNull(laterItems.archivedAt), isNull(laterItems.enrichedAt))!
+  const batchSize = 4
+  let changed = false
   try {
-    const queue = await db.select().from(laterItems).where(livePending)
-      .orderBy(laterItems.savedAt, laterItems.id).limit(4)
-    const written = await Promise.all(queue.map(async (item) => {
-      const enriched = await fetchMetadata(item)
-      return db.update(laterItems).set({ ...enriched, enrichedAt: writeTimestamp, updatedAt: writeTimestamp })
-        .where(and(eq(laterItems.id, item.id), livePending)).returning({ id: laterItems.id })
-    }))
-    return written.some((rows) => rows.length > 0)
+    for (;;) {
+      const queue = await db.select().from(laterItems).where(livePending)
+        .orderBy(laterItems.savedAt, laterItems.id).limit(batchSize)
+      const written = await Promise.allSettled(queue.map(async (item) => {
+        const enriched = await fetchMetadata(item)
+        return db.update(laterItems).set({ ...enriched, enrichedAt: writeTimestamp, updatedAt: writeTimestamp })
+          .where(and(eq(laterItems.id, item.id), livePending)).returning({ id: laterItems.id })
+      }))
+      if (written.some((result) => result.status === 'rejected')) throw new Error()
+      changed ||= written.some((result) => result.status === 'fulfilled' && result.value.length > 0)
+      if (queue.length < batchSize) return changed
+    }
   } catch {
     throw new Error('Could not enrich Later items')
   }
+}
+
+export function createLaterRefresh(db: Db, onEnriched: () => void, fetchMetadata = fetchLaterMetadata) {
+  let active: Promise<void> | undefined
+  let requested = false
+  let retry = false
+
+  function refresh(fromWrite = false): Promise<void> {
+    requested ||= fromWrite
+    return active ??= (async () => {
+      let notify = false
+      let changed = false
+      try {
+        do {
+          notify ||= requested
+          requested = false
+          if (await enrichPendingLater(db, fetchMetadata)) changed = true
+        } while (requested)
+        retry = false
+        if (notify && changed) onEnriched()
+      } catch (error) {
+        retry = true
+        throw error
+      } finally {
+        active = undefined
+      }
+    })()
+  }
+
+  return { refresh, isPending: () => retry || active !== undefined }
 }
