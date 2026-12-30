@@ -56,7 +56,7 @@ For clients that support remote HTTP MCP servers natively (Claude Code, Cursor, 
 
 ### Quick sanity check
 
-Calling `tools/list` returns 30 tools (the reference below lists them). `GET https://florida-swaraj.fly.dev/health` is unauthenticated and returns `{"ok":true}`. These tools require the Wave 2 server version; a server not yet deployed may advertise fewer tools.
+Calling `tools/list` returns the tools currently available. `GET https://florida-swaraj.fly.dev/health` is unauthenticated and returns `{"ok":true}`. A server not yet updated may advertise fewer tools.
 
 ---
 
@@ -116,6 +116,19 @@ Example: `create_task({ categoryId: "work", title: "Follow up on approval", tags
 ---
 
 ## 3. MCP Tool Reference
+
+### Lock Screen quotes
+
+Manage the iPhone Quotes widget without another app build or server deploy. Changes reach the phone on its normal Florida sync.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `list_quotes` | `{}` | `{ quotes }` with IDs, text, and authors in rotation order. |
+| `add_quote` | `{ text, author }` | `{ quote }`, appended to the rotation. |
+| `edit_quote` | `{ id, text?, author? }` | `{ quote }`. Supply at least one field. The quote keeps its position. |
+| `delete_quote` | `{ id }` | `{ deleted }`. Removes the quote from the rotation. |
+
+Use a short, single-line quote. The tool allows at most 145 characters and rejects text estimated to use more than five lines at the widget's minimum size.
 
 Task objects returned by MCP carry a computed `appUrl`, for example `florida://tasks/<id>`; project objects carry `florida://projects/<id>`. Agenda task blocks also include the task's `appUrl`. These links do not change the HTTP sync payload. Opening them requires a compatible Florida app handler.
 

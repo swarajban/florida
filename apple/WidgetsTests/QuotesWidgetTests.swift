@@ -1,3 +1,4 @@
+import FloridaKit
 import SwiftUI
 import XCTest
 
@@ -5,11 +6,16 @@ final class QuotesWidgetTests: XCTestCase {
     @MainActor
     func testCuratedQuotesFitDuoLockScreen() throws {
         let size = CGSize(width: 143, height: 59.67)
-        let first = try XCTUnwrap(WidgetQuote.curated.first)
-        let view = QuoteWidgetView(quote: first)
-            .frame(width: size.width, height: size.height)
-            .background(Color(white: 0.16))
-            .environment(\.colorScheme, .dark)
+        let quotes = WidgetQuote.bundled
+        let view = VStack(spacing: 6) {
+            ForEach(quotes.indices, id: \.self) { index in
+                QuoteWidgetView(quote: quotes[index])
+                    .frame(width: size.width, height: size.height)
+                    .background(Color(white: 0.16))
+            }
+        }
+        .background(Color(white: 0.07))
+        .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 4
         let image = try XCTUnwrap(renderer.uiImage)
@@ -18,7 +24,7 @@ final class QuotesWidgetTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        for quote in WidgetQuote.curated {
+        for quote in quotes {
             let text = QuoteWidgetText(
                 quote: quote, pointSize: QuoteWidgetView.minimumPointSize, showsAuthor: false
             )

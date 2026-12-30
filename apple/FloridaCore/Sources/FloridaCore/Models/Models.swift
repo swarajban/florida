@@ -951,6 +951,8 @@ public struct SyncResponse: Codable, Sendable {
     public var catchUpBlocks: [CatchUpBlock]
     /// The newest daily brief and weekly review; empty until the server has written one.
     public var briefs: [Brief]
+    /// A complete list when supplied; nil when the server predates quotes.
+    public var quotes: [WidgetQuote]?
 
     public init(
         cursor: String, settings: UserSettings? = nil, routineBlocks: [RoutineBlock] = [],
@@ -959,7 +961,8 @@ public struct SyncResponse: Codable, Sendable {
         accounts: [GoogleAccount] = [], calendars: [CalendarInfo] = [], unscheduled: [UnscheduledTask] = [],
         projects: [Project] = [], dayOverrides: [DayOverride] = [], projectPlacements: [ProjectPlacement] = [],
         routineOccurrences: [RoutineOccurrence] = [], missed: [MissedCommitment] = [], capacity: [DayCapacity] = [],
-        briefs: [Brief] = [], laterItems: [LaterItem] = [], catchUpBlocks: [CatchUpBlock] = []
+        briefs: [Brief] = [], laterItems: [LaterItem] = [], catchUpBlocks: [CatchUpBlock] = [],
+        quotes: [WidgetQuote]? = nil
     ) {
         self.cursor = cursor
         self.settings = settings
@@ -982,6 +985,7 @@ public struct SyncResponse: Codable, Sendable {
         self.capacity = capacity
         self.briefs = briefs
         self.catchUpBlocks = catchUpBlocks
+        self.quotes = quotes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1007,6 +1011,7 @@ public struct SyncResponse: Codable, Sendable {
         capacity = try container.decodeIfPresent([DayCapacity].self, forKey: .capacity) ?? []
         briefs = try container.decodeIfPresent([Brief].self, forKey: .briefs) ?? []
         catchUpBlocks = try container.decodeIfPresent([CatchUpBlock].self, forKey: .catchUpBlocks) ?? []
+        quotes = try container.decodeIfPresent([WidgetQuote].self, forKey: .quotes)
     }
 
     public var planSummary: PlanSummary { PlanSummary(missed: missed, capacity: capacity, catchUpBlocks: catchUpBlocks) }

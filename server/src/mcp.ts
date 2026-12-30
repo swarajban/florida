@@ -65,6 +65,7 @@ import {
 } from './tasks.js'
 import { laterCapture, laterId, laterPage, listLater, needsLaterEnrichment, saveLater, setLaterState } from './later.js'
 import { badRequest, calendarDate, formatCalendarDate, isoInstant, notFound, parseCalendarDate, timeZone } from './validation.js'
+import { addQuote, deleteQuote, editQuote, listQuotes, quoteBody, quoteEdit, quoteId } from './widget-quotes.js'
 
 export interface McpDeps {
   db: Db
@@ -154,6 +155,42 @@ export function buildMcpServer(deps: McpDeps): McpServer {
   const { db, reschedule } = deps
   const laterChanged = deps.laterChanged ?? deps.publish
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS })
+
+  server.registerTool('list_quotes', {
+    description: 'List quotes for the Florida iPhone Lock Screen widget in rotation order, with IDs for deletion.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, () => run(async () => ok({ quotes: await listQuotes(db) })))
+
+  server.registerTool('add_quote', {
+    description: 'Add a short quote and author to the iPhone Lock Screen widget rotation.',
+    inputSchema: quoteBody.shape,
+    annotations: { destructiveHint: false, openWorldHint: false },
+  }, (body) => run(async () => {
+    const quote = await addQuote(db, body)
+    deps.publish?.()
+    return ok({ quote })
+  }))
+
+  server.registerTool('edit_quote', {
+    description: 'Change a Lock Screen quote’s text, author, or both by ID without changing its rotation position.',
+    inputSchema: { id: quoteId, ...quoteEdit.shape },
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, ({ id, ...body }) => run(async () => {
+    const quote = await editQuote(db, id, body)
+    deps.publish?.()
+    return ok({ quote })
+  }))
+
+  server.registerTool('delete_quote', {
+    description: 'Remove a quote from the iPhone Lock Screen widget rotation by its ID from list_quotes.',
+    inputSchema: { id: quoteId },
+    annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  }, ({ id }) => run(async () => {
+    await deleteQuote(db, id)
+    deps.publish?.()
+    return ok({ deleted: id })
+  }))
 
   server.registerTool('save_later', {
     description: 'Save an HTTP(S) link to Later, separate from tasks. Optionally provide a stable id for retries, a title, kind, or estimated minutes.',

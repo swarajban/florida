@@ -2,23 +2,21 @@ import FloridaKit
 import SwiftUI
 import WidgetKit
 
-struct WidgetQuote {
-    let text: String
-    let author: String
-
-    static let curated: [Self] = [
-        .init(
-            text: "If something is permitted by the laws of physics, then the only thing that can prevent it from being technologically possible is not knowing how.",
-            author: "David Deutsch"
-        ),
-    ]
-}
-
 struct QuotesWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Quotes", provider: QuoteProvider()) { entry in
-            QuoteWidgetView(quote: entry.quote)
-                .containerBackground(for: .widget) { Color.clear }
+            Group {
+                if let quote = entry.quote {
+                    QuoteWidgetView(quote: quote)
+                } else {
+                    Text("No quotes")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .padding(.horizontal, QuoteWidgetView.horizontalInset)
+                }
+            }
+            .containerBackground(for: .widget) { Color.clear }
         }
         .configurationDisplayName("Quotes")
         .description("A curated quote for your Lock Screen.")
@@ -29,24 +27,29 @@ struct QuotesWidget: Widget {
 
 private struct QuoteEntry: TimelineEntry {
     let date: Date
-    let quote: WidgetQuote
+    let quote: WidgetQuote?
 }
 
 private struct QuoteProvider: TimelineProvider {
     func placeholder(in context: Context) -> QuoteEntry {
-        QuoteEntry(date: .now, quote: WidgetQuote.curated[0])
+        QuoteEntry(date: .now, quote: WidgetQuote.bundled.first)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (QuoteEntry) -> Void) {
-        completion(placeholder(in: context))
+        completion(context.isPreview ? placeholder(in: context) : entries(at: .now)[0])
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuoteEntry>) -> Void) {
-        let quotes = WidgetQuote.curated
-        let entries = QuoteRotation.steps(from: .now, quoteCount: quotes.count).map {
+        let entries = entries(at: .now)
+        completion(Timeline(entries: entries, policy: entries.count == 1 ? .never : .atEnd))
+    }
+
+    private func entries(at now: Date) -> [QuoteEntry] {
+        let quotes = WidgetStore.quotes()
+        guard !quotes.isEmpty else { return [QuoteEntry(date: now, quote: nil)] }
+        return QuoteRotation.steps(from: now, quoteCount: quotes.count).map {
             QuoteEntry(date: $0.date, quote: quotes[$0.quoteIndex])
         }
-        completion(Timeline(entries: entries, policy: entries.count == 1 ? .never : .atEnd))
     }
 }
 

@@ -135,6 +135,38 @@ import Testing
         #expect(try db.task(id: "t1") != nil)
     }
 
+    @Test func pullReplacesWidgetQuotesAndToleratesTheOldServer() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("store.sqlite").path
+        let db = try AppDatabase(path: path)
+        let oldServer = Data("""
+            {"cursor":"old-server","schedules":[],"categories":[],"tasks":[],"events":[],
+             "placements":[],"accounts":[],"calendars":[]}
+            """.utf8)
+        let a = WidgetQuote(text: "A", author: "First")
+        let b = WidgetQuote(text: "B", author: "Second")
+        let transport = FakeTransport([
+            .ok(oldServer),
+            try .ok(SyncResponse(cursor: "populated", quotes: [b, a])),
+            try .ok(SyncResponse(cursor: "removed-one", quotes: [a])),
+            try .ok(SyncResponse(cursor: "removed-all", quotes: [])),
+            .ok(oldServer),
+        ])
+        let sync = client(db, transport)
+        try await sync.pull()
+        let sharedReader = try AppDatabase.openExisting(path: path)
+        #expect(try sharedReader.widgetQuotes() == nil)
+
+        for expected in [[b, a], [a], [], []] {
+            try await sync.pull()
+            #expect(try sharedReader.widgetQuotes() == expected)
+        }
+        #expect(transport.requests.map(\.path) == Array(repeating: "/api/sync", count: 5))
+        #expect(transport.requests[2].query == ["since": "populated"])
+        #expect(try db.cursor() == "old-server")
+    }
+
     @Test func pushWithEmptyQueueSendsNothing() async throws {
         let db = try AppDatabase.inMemory()
         let transport = FakeTransport([])

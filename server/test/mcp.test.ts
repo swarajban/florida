@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { ChangeBus } from '../src/changes.js'
 import type { Db } from '../src/db/client.js'
-import { briefs, calendars, categories as categoryTable, dayOverrides, events, googleAccounts, placements, projectPlacements, projects, routineBlocks, routineOccurrences, scheduleChanges, tasks } from '../src/db/schema.js'
+import { briefs, calendars, categories as categoryTable, dayOverrides, events, googleAccounts, placements, projectPlacements, projects, routineBlocks, routineOccurrences, scheduleChanges, tasks, widgetQuotes } from '../src/db/schema.js'
 import type { TaskDraft, ParseTaskContext } from '../src/ai/parse-task.js'
 import { GoogleApiError } from '../src/google/client.js'
 import { mountMcp } from '../src/mcp.js'
@@ -175,6 +175,7 @@ describe('transport and auth', () => {
     const body = await rpc('tools/list')
     const tools = (body.result as { tools: { name: string; inputSchema: { type: string; properties?: object } }[] }).tools
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'add_quote',
       'archive_later',
       'batch',
       'batch_create_tasks',
@@ -185,7 +186,9 @@ describe('transport and auth', () => {
       'create_task',
       'delete_project',
       'delete_event',
+      'delete_quote',
       'delete_task',
+      'edit_quote',
       'find_free_slots',
       'get_agenda',
       'get_brief',
@@ -197,6 +200,7 @@ describe('transport and auth', () => {
       'list_deleted_tasks',
       'list_later',
       'list_projects',
+      'list_quotes',
       'list_tasks',
       'mark_later_read',
       'parse_task',
@@ -224,6 +228,76 @@ describe('transport and auth', () => {
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toContain('durationMinutes')
     expect(result.structuredContent).toBeUndefined()
+  })
+})
+
+describe('Lock Screen quote tools', () => {
+  type Quote = { id: number; text: string; author: string }
+  const deutsch = {
+    text: 'If something is permitted by the laws of physics, then the only thing that can prevent it from being technologically possible is not knowing how.',
+    author: 'David Deutsch',
+  }
+
+  it('seeds in order, publishes edits and deletions, and syncs the full list regardless of the cursor', async () => {
+    const input = { text: 'A short test quote.', author: 'Test fixture' }
+    const list = async () => (await data<{ quotes: Quote[] }>('list_quotes')).quotes
+    const wire = (quotes: Quote[]) => quotes.map(({ text, author }) => ({ text, author }))
+    const sync = async () => {
+      const response = await app.request('/api/sync?since=2099-01-01T00:00:00Z', { headers })
+      expect(response.status).toBe(200)
+      return (await response.json() as { quotes: unknown }).quotes
+    }
+    const baseline = notices
+    const schedules = planCommitted.mock.calls.length
+    const seeded = await list()
+    const first = seeded[0]!
+    expect(first).toEqual({ id: expect.any(Number), ...deutsch })
+    expect(seeded.map((quote) => quote.author)).toEqual([
+      'David Deutsch', 'Richard Feynman', 'Arthur C. Clarke', 'Alan Turing', 'Alan Kay', 'Steve Jobs', 'Albert Einstein',
+    ])
+    expect(await sync()).toEqual(wire(seeded))
+
+    expect((await call('add_quote', deutsch)).isError).toBe(true)
+    const { quote: added } = await data<{ quote: Quote }>('add_quote', input)
+    expect(added).toEqual({ id: expect.any(Number), ...input })
+    expect(await list()).toEqual([...seeded, added])
+    expect((await call('edit_quote', { id: first.id })).content[0]?.text).toContain('Provide new quote text')
+    expect((await call('edit_quote', { id: first.id, ...input })).content[0]?.text).toContain('already in the widget list')
+
+    const edited = { ...first, author: 'Corrected author', text: 'Corrected text.' }
+    expect(await data('edit_quote', { id: first.id, author: edited.author }))
+      .toEqual({ quote: { ...first, author: edited.author } })
+    expect(await data('edit_quote', { id: first.id, text: edited.text })).toEqual({ quote: edited })
+    expect(await sync()).toEqual(wire([edited, ...seeded.slice(1), added]))
+
+    expect(await data('delete_quote', { id: first.id })).toEqual({ deleted: first.id })
+    expect((await call('delete_quote', { id: first.id })).isError).toBe(true)
+    expect((await call('edit_quote', { id: first.id, author: 'Undelete?' })).isError).toBe(true)
+    const surviving = [...seeded.slice(1), added]
+    expect(await list()).toEqual(surviving)
+    expect(await sync()).toEqual(wire(surviving))
+    expect(await db.select().from(widgetQuotes).where(eq(widgetQuotes.id, first.id)))
+      .toEqual([expect.objectContaining({ text: edited.text, author: edited.author, deletedAt: expect.any(Date) })])
+    for (const quote of surviving) await data('delete_quote', { id: quote.id })
+    expect(await sync()).toEqual([])
+    expect(notices - baseline).toBe(3 + seeded.length + 1)
+    expect(planCommitted.mock.calls.length).toBe(schedules)
+  })
+
+  it.each([
+    'a '.repeat(80),
+    'WWW '.repeat(25),
+    'W'.repeat(28),
+    'Line one.\nLine two.',
+  ])('rejects text beyond the widget budget without publishing: %s', async (text) => {
+    const baseline = notices
+    const result = await call('add_quote', { text, author: 'Test fixture' })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('so it fits the small Lock Screen widget')
+    const edit = await call('edit_quote', { id: 1, text })
+    expect(edit.isError).toBe(true)
+    expect(edit.content[0]?.text).toContain('so it fits the small Lock Screen widget')
+    expect(notices).toBe(baseline)
   })
 })
 

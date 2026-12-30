@@ -6,6 +6,10 @@ enum WidgetStore {
     static var database: AppDatabase? { try? reader.open() }
     static let calendar = Calendar.autoupdatingCurrent
 
+    static func quotes(from database: AppDatabase? = WidgetStore.database) -> [WidgetQuote] {
+        (try? database?.widgetQuotes()) ?? WidgetQuote.bundled
+    }
+
     /// Why the store cannot be read, in a few words; nil when it opened.
     static var unavailableReason: String? {
         do { _ = try reader.open(); return nil }
