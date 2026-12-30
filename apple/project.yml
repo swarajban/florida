@@ -107,6 +107,15 @@ targets:
             CFBundleURLSchemes: [florida]
         UIBackgroundModes: [remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIAppFonts:
+          - Literata-Regular.ttf
+          - Literata-Bold.ttf
+          - Literata-Italic.ttf
+          - Literata-BoldItalic.ttf
+          - OpenDyslexic-Regular.otf
+          - OpenDyslexic-Bold.otf
+          - OpenDyslexic-Italic.otf
+          - OpenDyslexic-BoldItalic.otf
     entitlements:
       path: iOS/Florida.entitlements
       properties:

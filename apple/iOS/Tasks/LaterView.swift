@@ -7,6 +7,7 @@ struct LaterView: View {
     @State private var status: LaterItem.Status = .queue
     @State private var visit = LaterVisit()
     @State private var browser: BrowserLink?
+    @State private var reading: Reading?
     @State private var finishedItem: LaterItem?
     @State private var deletingItem: LaterItem?
     var block: CatchUpBlock? = nil
@@ -77,6 +78,12 @@ struct LaterView: View {
             LaterBrowser(link: link) { browser = nil }
                 .ignoresSafeArea()
         }
+        .fullScreenCover(item: $reading, onDismiss: { ReaderOrientation.setReading(false) }) { reading in
+            LaterReaderView(article: reading.article, original: reading.item.openURL,
+                            markRead: reading.item.status == .read ? nil : { update(reading.item, .read) })
+                .onAppear { ReaderOrientation.setReading(true) }
+                .onDisappear { ReaderOrientation.setReading(false) }
+        }
         .alert("Finished?", isPresented: Binding(
             get: { finishedItem != nil }, set: { if !$0 { finishedItem = nil } }
         ), presenting: finishedItem) { item in
@@ -102,6 +109,10 @@ struct LaterView: View {
         case .other: "link"
         }
         return Button {
+            if let article = try? model.database?.laterArticle(id: item.id) {
+                reading = Reading(item: item, article: article)
+                return
+            }
             guard let url = item.openURL else { return }
             visit.open(item)
             browser = BrowserLink(url: url, readerMode: item.kind == .article)
@@ -129,6 +140,12 @@ struct LaterView: View {
     private func update(_ item: LaterItem, _ action: LaterItem.Action) {
         model.write { try $0.setLaterState(id: item.id, action: action) }
     }
+}
+
+private struct Reading: Identifiable {
+    let item: LaterItem
+    let article: LaterArticle
+    var id: String { item.id }
 }
 
 private struct BrowserLink: Identifiable {

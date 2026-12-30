@@ -2,6 +2,71 @@ import XCTest
 
 final class LaterSmokeTests: XCTestCase {
     @MainActor
+    func testReaderTurnsPagesAndKeepsPlaceAfterChangingType() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiLaterFixture", "YES", "-uiReaderFixture", "YES",
+            "-uiTab", "tasks", "-uiSheet", "later", "-uiAppearance", "light"]
+        app.launch()
+        addTeardownBlock { @MainActor in
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Later reader result"
+            screenshot.lifetime = .keepAlways
+            self.add(screenshot)
+        }
+
+        let story = element("later-item-test-story", in: app)
+        assertVisible(story, in: app)
+        story.tap()
+        let progress = app.staticTexts["later-reader-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        let start = progress.label
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let place = progress.label
+        XCTAssertNotEqual(start, place, "Reader progress before/after right tap: \(start) / \(place)")
+        let settings = app.buttons["Reading settings"]
+        settings.tap()
+        let font = element("later-reader-font", in: app)
+        assertVisible(font, in: app)
+        font.tap()
+        let georgia = app.buttons["Georgia"]
+        assertVisible(georgia, in: app)
+        georgia.tap()
+        XCTAssertEqual(font.value as? String, "Georgia")
+        let done = app.buttons["Done"]
+        done.tap()
+        let close = app.buttons["Close reader"]
+        let ready = close.wait(for: \.isEnabled, toEqual: true, timeout: 5)
+        guard ready, close.isHittable, !done.exists, progress.label == place else {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Reading settings dismissal"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTFail("Settings Done exists=\(done.exists); Close enabled=\(ready), exists=\(close.exists); "
+                    + "reflow progress should remain \(place), actual \(progress.exists ? progress.label : "missing")")
+            return
+        }
+        close.tap()
+        let laterList = app.navigationBars["Later"]
+        guard close.waitForNonExistence(timeout: 5), story.wait(for: \.isHittable, toEqual: true, timeout: 5),
+              laterList.exists else {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Reader close assertion"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let closeFrame = close.exists ? String(describing: close.frame) : "none"
+            let closeValue = close.exists ? (close.value as? String ?? "none") : "none"
+            let storyFrame = story.exists ? String(describing: story.frame) : "none"
+            XCTFail("Close frame=\(closeFrame), value=\(closeValue); Later item frame=\(storyFrame), hittable=\(story.exists && story.isHittable); "
+                    + "Later navigation visible=\(laterList.exists); settings Done exists=\(done.exists); progress exists=\(progress.exists)")
+            return
+        }
+        story.tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 5) && progress.label == place, "Reopening should restore \(place)")
+        XCTAssertEqual(settings.value as? String, "Georgia", "Reopening should preserve the selected font")
+    }
+
+    @MainActor
     func testLaterToolbarOpensQueue() {
         continueAfterFailure = false
         let app = XCUIApplication()

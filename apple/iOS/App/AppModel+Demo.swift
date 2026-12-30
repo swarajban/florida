@@ -24,12 +24,27 @@ extension AppModel {
         do {
             if UserDefaults.standard.bool(forKey: "uiLaterFixture") {
                 let url = "https://example.com/blog/a-story"
-                let item = LaterItem(id: "test-story", url: url, canonicalUrl: url, title: "A story for Later",
+                var item = LaterItem(id: "test-story", url: url, canonicalUrl: url, title: "A story for Later",
                     site: "example.com", kind: .article, estMinutes: 8, savedAt: now, source: .share, updatedAt: now)
+                let readerFixture = UserDefaults.standard.bool(forKey: "uiReaderFixture")
+                if readerFixture { item.contentVersion = "sample" }
                 let start = calendar.startOfDay(for: now).addingTimeInterval(18 * 3600)
                 let block = CatchUpBlock(id: "test-catch-up", startAt: start, endAt: start.addingTimeInterval(10 * 60),
                     items: [.init(id: item.id, title: item.title, site: item.site, url: url, estMinutes: 8)])
                 try database.apply(SyncResponse(cursor: now.ISO8601Format(), laterItems: [item], catchUpBlocks: [block]))
+                if readerFixture {
+                    UserDefaults.standard.removeObject(forKey: "later-reader.position.test-story")
+                    UserDefaults.standard.removeObject(forKey: "later-reader.font")
+                    let blocks = (1...40).map { index in
+                        ["type": "paragraph", "runs": [["text": """
+                            Chapter \(index). The path curved gently along the coast. We took our time, \
+                            watching the light move from the water onto the stones.
+                            """]]] as [String: Any]
+                    }
+                    let data = try JSONSerialization.data(withJSONObject: ["itemId": item.id, "version": "sample",
+                        "title": item.title, "site": item.site, "wordCount": 840, "blocks": blocks])
+                    try database.cacheLaterArticle(JSONCoding.decoder.decode(LaterArticle.self, from: data))
+                }
                 return
             }
             try database.apply(DemoData.syncResponse(now: now, calendar: calendar))
