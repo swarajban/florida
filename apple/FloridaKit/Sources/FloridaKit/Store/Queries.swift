@@ -853,6 +853,9 @@ extension AppDatabase {
             }
             _ = try UserSettings.deleteAll(db)
             try response.settings?.insert(db)
+            if let quotes = response.quotes {
+                try Self.replaceWidgetQuotes(quotes, in: db)
+            }
 
             for schedule in response.schedules where !pending.contains(.init(entity: .schedule, id: schedule.id)) {
                 if schedule.deletedAt != nil {

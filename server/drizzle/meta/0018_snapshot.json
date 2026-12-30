@@ -1,5 +1,5 @@
 {
-  "id": "e64ef376-0bb9-4eda-9286-2dc4894ec07a",
+  "id": "18e50219-f7e1-4d49-982b-0d1b6c0e342b",
   "prevId": "0cdf6db1-47e5-447f-9c9e-6794eae83a92",
   "version": "7",
   "dialect": "postgresql",
@@ -699,32 +699,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "est_minutes_explicit": {
-          "name": "est_minutes_explicit",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "content_version": {
-          "name": "content_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reader_content": {
-          "name": "reader_content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reader_attempts": {
-          "name": "reader_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "enriched_at": {
           "name": "enriched_at",
           "type": "timestamp with time zone",
@@ -780,28 +754,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "later_items_reader_pending_idx": {
-          "name": "later_items_reader_pending_idx",
-          "columns": [
-            {
-              "expression": "saved_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"later_items\".\"deleted_at\" is null and \"later_items\".\"reader_content\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1879,6 +1831,83 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.widget_quotes": {
+      "name": "widget_quotes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "widget_quotes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author": {
+          "name": "author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "widget_quotes_live_text_author_idx": {
+          "name": "widget_quotes_live_text_author_idx",
+          "columns": [
+            {
+              "expression": "text",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"widget_quotes\".\"deleted_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

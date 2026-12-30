@@ -36,6 +36,14 @@ export const laterItems = pgTable('later_items', {
 export type LaterItemRow = typeof laterItems.$inferSelect
 export type LaterItem = Omit<LaterItemRow, 'readerContent' | 'readerAttempts' | 'estMinutesExplicit'>
 
+export const widgetQuotes = pgTable('widget_quotes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  text: text('text').notNull(),
+  author: text('author').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+  deletedAt: ts('deleted_at'),
+}, (table) => [uniqueIndex('widget_quotes_live_text_author_idx').on(table.text, table.author).where(sql`${table.deletedAt} is null`)])
+
 export const scheduleChanges = pgTable('schedule_changes', {
   id: text('id').primaryKey(),
   taskId: text('task_id').notNull(),

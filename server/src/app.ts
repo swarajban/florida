@@ -44,6 +44,7 @@ import { GoogleApiError, GoogleTokenError, authorizationUrl, exchangeCode } from
 import type { CalendarSyncService } from './google/sync.js'
 import { laterItemFields, mountLater } from './later.js'
 import { mountMcp } from './mcp.js'
+import { listQuotes } from './widget-quotes.js'
 import {
   clearDayOverride,
   dayOverrideBody,
@@ -313,6 +314,7 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
     const briefRows = await latestBriefs(db)
     const accountRows = await db.select(publicAccountColumns).from(googleAccounts)
     const calendarRows = await db.select(publicCalendarColumns).from(calendars)
+    const quoteRows = await listQuotes(db)
     // One row, never deleted; null until the database is seeded.
     const [settingsRow] = await db.select().from(settings)
 
@@ -338,6 +340,7 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
       briefs: briefRows,
       accounts: accountRows,
       calendars: calendarRows,
+      quotes: quoteRows.map(({ text, author }) => ({ text, author })),
     })
   })
 

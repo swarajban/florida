@@ -18,7 +18,7 @@ let package = Package(
             name: "FloridaWidgetLogic",
             dependencies: [.product(name: "FloridaKit", package: "FloridaKit")],
             path: "Widgets",
-            exclude: ["FloridaWidgets.swift", "Support/WidgetSupport.swift", "Tasks", "Today", "UpNext"],
+            exclude: ["FloridaWidgets.swift", "Support/WidgetSupport.swift", "Quotes", "Tasks", "Today", "UpNext"],
             sources: [
                 "Store/WidgetModels.swift", "Store/WidgetDatabaseReader.swift", "Store/WidgetStore.swift",
                 "Store/WidgetTaskTimeline.swift", "Support/WidgetDateFormatting.swift",
@@ -27,6 +27,6 @@ let package = Package(
             name: "FloridaWidgetLogicTests",
             dependencies: ["FloridaWidgetLogic"],
             path: "WidgetsTests",
-            exclude: ["TodayTests.swift"],
+            exclude: ["QuotesWidgetTests.swift", "TodayTests.swift"],
             sources: ["WidgetIntegrityTests.swift", "WidgetPrivacyTests.swift", "TasksTests.swift"]),
     ])
