@@ -16,9 +16,16 @@ const MAX_BYTES = 2 * 1024 * 1024
 const MAX_REDIRECTS = 3
 type Metadata = Pick<LaterItemRow, 'title' | 'site' | 'kind' | 'estMinutes'>
 type Capture = Pick<LaterItemRow, 'url' | keyof Metadata>
-export type LaterEnrichment = Metadata & { content: ReaderContent }
+export type LaterEnrichment = Metadata & { content: ReaderContent | { status: 'retry' }; measuredEstimate?: true }
+const retryLaterText = { status: 'retry' } as const
 
-export function parseLaterMetadata(html: Buffer, item: Capture, hostname = new URL(item.url).hostname): Metadata {
+class BlockedLaterAddress extends Error {}
+
+function isTemporaryStatus(status: unknown): boolean {
+  return typeof status === 'number' && (status === 408 || status === 429 || (status >= 500 && status < 600))
+}
+
+function readLaterMetadata(html: Buffer, item: Capture, hostname: string): Metadata & { measuredEstimate?: true } {
   const $ = loadBuffer(html)
   const meta = (key: string) => $('meta').filter((_, node) =>
     $(node).attr('property') === key || $(node).attr('name') === key).first().attr('content')?.trim() || undefined
@@ -66,7 +73,13 @@ export function parseLaterMetadata(html: Buffer, item: Capture, hostname = new U
     site: readerString((meta('og:site_name') ?? hostname).slice(0, 200)),
     kind,
     estMinutes: item.estMinutes ?? Math.min(1440, minutes ?? defaultLaterMinutes(kind)),
+    ...(minutes === undefined ? {} : { measuredEstimate: true }),
   }
+}
+
+export function parseLaterMetadata(html: Buffer, item: Capture, hostname = new URL(item.url).hostname): Metadata {
+  const { measuredEstimate, ...metadata } = readLaterMetadata(html, item, hostname)
+  return metadata
 }
 
 export function isPublicLaterAddress(address: string): boolean {
@@ -85,7 +98,7 @@ function getResponse(url: URL, signal: AbortSignal, accept: string): Promise<Inc
         lookup(hostname, { all: true, family: options.family }, (err, addresses) => {
           const publicAddresses = addresses?.filter(({ address }) => isPublicLaterAddress(address)) ?? []
           const publicAddress = publicAddresses[0]
-          if (publicAddress === undefined) done(err ?? new Error('No public address'), '', 0)
+          if (publicAddress === undefined) done(err ?? new BlockedLaterAddress('No public address'), '', 0)
           else if (options.all) done(null, publicAddresses)
           else done(null, publicAddress.address, publicAddress.family)
         })
@@ -94,12 +107,19 @@ function getResponse(url: URL, signal: AbortSignal, accept: string): Promise<Inc
   })
 }
 
-async function fetchLaterPage(url: URL, accept: string, contentType: RegExp, signal: AbortSignal) {
+async function fetchLaterPage(url: URL, accept: string, contentType: RegExp, signal: AbortSignal): Promise<
+  { url: URL; status: number; body?: Buffer; retry?: true } | undefined
+> {
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
     const hostname = url.hostname.replace(/^\[|\]$/g, '')
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port
       || (isIP(hostname) !== 0 ? !isPublicLaterAddress(hostname) : !hostname.includes('.'))) break
-    const response = await getResponse(url, signal, accept)
+    let response: IncomingMessage
+    try {
+      response = await getResponse(url, signal, accept)
+    } catch (error) {
+      return error instanceof BlockedLaterAddress ? undefined : { url, status: 0, retry: true }
+    }
     const status = response.statusCode ?? 0
     const headers = response.headers
     if ([301, 302, 303, 307, 308].includes(status) && headers.location) {
@@ -110,17 +130,21 @@ async function fetchLaterPage(url: URL, accept: string, contentType: RegExp, sig
     if (status < 200 || status >= 300 || !contentType.test(headers['content-type'] ?? '')
       || Number(headers['content-length']) > MAX_BYTES) {
       response.destroy()
-      return { url, status }
+      return { url, status, ...(isTemporaryStatus(status) || status === 0 ? { retry: true } : {}) }
     }
     let size = 0
     const chunks: Buffer[] = []
-    for await (const chunk of response as AsyncIterable<Buffer>) {
-      size += chunk.length
-      if (size > MAX_BYTES) {
-        response.destroy()
-        return { url, status }
+    try {
+      for await (const chunk of response as AsyncIterable<Buffer>) {
+        size += chunk.length
+        if (size > MAX_BYTES) {
+          response.destroy()
+          return { url, status }
+        }
+        chunks.push(chunk)
       }
-      chunks.push(chunk)
+    } catch {
+      return { url, status, retry: true }
     }
     return { url, status, body: Buffer.concat(chunks, size) }
   }
@@ -137,7 +161,15 @@ export async function fetchLaterMetadata(item: Capture): Promise<LaterEnrichment
     x ??= page ? laterXEndpoint(page.url) : undefined
     if (x && !url.username && !url.password && !url.port) {
       const result = await fetchLaterPage(x.url, 'application/json', /^application\/json(?:;|$)/i, signal)
-      const article = result?.body && parseLaterX(JSON.parse(result.body.toString('utf8')) as unknown, x.id)
+      if (result?.retry) return { ...fallback, content: retryLaterText }
+      let payload: unknown
+      if (result?.body) {
+        try { payload = JSON.parse(result.body.toString('utf8')) } catch { return { ...fallback, content: retryLaterText } }
+      }
+      if (typeof payload === 'object' && payload !== null && 'code' in payload && isTemporaryStatus(payload.code)) {
+        return { ...fallback, content: retryLaterText }
+      }
+      const article = parseLaterX(payload, x.id)
       const content = article ? readyReaderText(article) : noReaderText
       if (content.status === 'ready') {
         return {
@@ -147,10 +179,11 @@ export async function fetchLaterMetadata(item: Capture): Promise<LaterEnrichment
       }
       return { ...fallback, content }
     }
+    if (page?.retry) return { ...fallback, content: retryLaterText }
     if (page?.body) {
       const content = parseLaterWeb(page.body, page.url)
       if (content === blockedReaderText) return { ...fallback, content }
-      const metadata = parseLaterMetadata(page.body, item, page.url.hostname)
+      const metadata = readLaterMetadata(page.body, item, page.url.hostname)
       return {
         ...metadata, content,
         ...(content.status === 'ready' && metadata.kind !== 'video'

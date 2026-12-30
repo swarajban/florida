@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { laterItems } from '../src/db/schema.js'
-import { enrichPendingLater } from '../src/later-jobs.js'
+import { createLaterRefresh, enrichPendingLater } from '../src/later-jobs.js'
 import { fetchLaterMetadata } from '../src/later-metadata.js'
 import { noReaderText, readyReaderText } from '../src/later-reader.js'
 import { parseLaterWeb } from '../src/later-web.js'
@@ -174,13 +174,110 @@ it('backfills reader content once for live, read and archived rows and syncs onl
       expect.objectContaining({ id: 'archived', estMinutes: 9, contentVersion: content.version }),
       expect.objectContaining({ id: 'blocked', contentVersion: null }),
     ]))
-    expect(JSON.stringify(sync)).not.toMatch(/readerContent|estMinutesExplicit|Private article body/)
+    expect(JSON.stringify(sync)).not.toMatch(/readerContent|readerAttempts|estMinutesExplicit|Private article body/)
     expect(await app.request('/api/later?status=all', { headers }).then((r) => r.text())).not.toContain('Private article body')
     await app.request('/api/later/active', { method: 'DELETE', headers })
     expect((await get('active')).status).toBe(404)
     expect(await db.select({ content: laterItems.readerContent }).from(laterItems).where(sql`${laterItems.id} = 'active'`))
       .toEqual([{ content: null }])
   } finally {
+    await close()
+  }
+})
+
+it('retries only temporary failures on hourly passes, without blocking later batches', async () => {
+  const { db, close } = await createTestDb()
+  try {
+    const ids = ['00-limit', '01-recover', '02-final', '03-ready', '04-next-batch', '05-archived', '06-video']
+    for (const id of ids) {
+      await saveLater(db, id, {
+        url: `https://example.org/${id}`, source: 'manual', savedAt: '2026-01-01T00:00:00Z',
+        ...(id === '05-archived' ? { state: { action: 'archive' as const } } : {}),
+      })
+    }
+    await db.update(laterItems).set({ savedAt: sql`'2026-01-01T00:00:00.000123Z'::timestamptz` })
+    const seen = new Map<string, number>()
+    const content = readyReaderText({
+      title: 'Fetched title', author: null, site: 'Example', publishedAt: null,
+      blocks: [{ type: 'paragraph', runs: [{ text: 'The full article.' }] }],
+    })
+    const later = createLaterRefresh(db, () => {}, async (item) => {
+      const id = new URL(item.url).pathname.slice(1)
+      const tryNumber = (seen.get(id) ?? 0) + 1
+      seen.set(id, tryNumber)
+      if (id === '06-video' && tryNumber > 1) {
+        return { ...item, kind: 'video', estMinutes: 45, measuredEstimate: true, content: noReaderText }
+      }
+      return {
+        ...item, estMinutes: 5,
+        content: id === '00-limit' || (['01-recover', '06-video'].includes(id) && tryNumber === 1) ? { status: 'retry' }
+          : id === '02-final' ? noReaderText : content,
+      }
+    })
+    const app = createApp({
+      db, config, sync: new FakeSync(),
+      reschedule: async () => ({ placements: [], unscheduled: [], optional: [], routine: [], missed: [], capacity: [] }),
+    })
+    const get = (id: string) => app.request(`/api/later/${id}/content`, {
+      headers: { authorization: `Bearer ${config.API_TOKEN}` },
+    }).then((response) => response.json())
+
+    await later.refresh()
+    expect([...seen]).toEqual(ids.map((id) => [id, 1]))
+    expect(later.isPending()).toBe(false)
+    expect(await get('01-recover')).toEqual({ itemId: '01-recover', status: 'pending' })
+    const [pending] = await db.select().from(laterItems).where(eq(laterItems.id, '01-recover'))
+    expect(pending).toMatchObject({ title: 'example.org', estMinutes: 5, contentVersion: null, readerAttempts: 1 })
+    expect(await get('02-final')).toEqual({ itemId: '02-final', ...noReaderText })
+    expect(await get('04-next-batch')).toEqual({ itemId: '04-next-batch', ...content })
+    expect(await get('05-archived')).toEqual({ itemId: '05-archived', ...content })
+
+    await later.refresh(true)
+    await later.refresh()
+    expect([...seen.values()]).toEqual(ids.map(() => 1))
+    await later.refresh(false, true)
+    expect(await get('01-recover')).toEqual({ itemId: '01-recover', ...content })
+    expect(await get('06-video')).toEqual({ itemId: '06-video', ...noReaderText })
+    const [video] = await db.select().from(laterItems).where(eq(laterItems.id, '06-video'))
+    expect(video).toMatchObject({ kind: 'video', estMinutes: 45, readerAttempts: 2 })
+    for (const attempt of [2, 3, 4]) {
+      expect(seen.get('00-limit')).toBe(attempt)
+      expect(await get('00-limit')).toEqual({ itemId: '00-limit', status: 'pending' })
+      await later.refresh(false, true)
+    }
+    expect(await get('00-limit')).toEqual({
+      itemId: '00-limit', status: 'unavailable', reason: 'This page could not be loaded after multiple attempts.',
+    })
+    await later.refresh(false, true)
+    expect([...seen.values()]).toEqual([5, 2, 1, 1, 1, 1, 2])
+    expect(later.isPending()).toBe(false)
+  } finally {
+    await close()
+  }
+})
+
+it('does not try a temporarily failing capture twice when the hourly pass overlaps its fetch', async () => {
+  const { db, close } = await createTestDb()
+  const fetched = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  try {
+    await saveLater(db, 'overlap', { url: url.href, source: 'manual' })
+    const fetch = vi.fn(async (item: Parameters<typeof fetchLaterMetadata>[0]) => {
+      fetched.resolve()
+      await resume.promise
+      return { ...item, estMinutes: 5, content: { status: 'retry' as const } }
+    })
+    const later = createLaterRefresh(db, () => {}, fetch)
+    const capture = later.refresh(true)
+    await fetched.promise
+    const hourly = later.refresh(false, true)
+    resume.resolve()
+    await Promise.all([capture, hourly])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await later.refresh(false, true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    resume.resolve()
     await close()
   }
 })

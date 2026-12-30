@@ -30,7 +30,7 @@ export const laterPage = z.object({
 })
 
 export const unreadLater = and(isNull(laterItems.archivedAt), isNull(laterItems.readAt), isNull(laterItems.deletedAt))!
-const { readerContent, estMinutesExplicit, ...laterItemFields } = getTableColumns(laterItems)
+const { readerContent, readerAttempts, estMinutesExplicit, ...laterItemFields } = getTableColumns(laterItems)
 export { laterItemFields }
 export const defaultLaterMinutes = (kind: LaterItem['kind']): number => kind === 'video' ? 10 : 5
 export const needsLaterEnrichment = (item: LaterItem): boolean =>

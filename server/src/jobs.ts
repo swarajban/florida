@@ -14,7 +14,7 @@ export interface JobDeps {
   planDue?: (now: number) => boolean
   refreshAllDayJudgments?: () => Promise<void>
   repairJudgmentCursors?: () => Promise<void>
-  refreshLater?: () => Promise<void>
+  refreshLater?: (hourly: boolean) => Promise<void>
   laterPending?: () => boolean
   archiveLater?: () => Promise<boolean>
 }
@@ -94,7 +94,10 @@ export function startJobs(deps: JobDeps): () => void {
         const archive = deps.archiveLater
         await run('later archive', async () => { await archive() })
       }
-      if (laterNow && deps.refreshLater !== undefined) await run('later refresh', deps.refreshLater)
+      if (laterNow && deps.refreshLater !== undefined) {
+        const refresh = deps.refreshLater
+        await run('later refresh', () => refresh(syncNow && !startup))
+      }
       await run('reschedule', reschedule)
       if (briefNow) await run('briefs', briefs)
     } finally {

@@ -19,6 +19,7 @@ export const laterItems = pgTable('later_items', {
   estMinutesExplicit: boolean('est_minutes_explicit').notNull().default(false),
   contentVersion: text('content_version'),
   readerContent: jsonb('reader_content').$type<ReaderContent>(),
+  readerAttempts: integer('reader_attempts').notNull().default(0),
   enrichedAt: ts('enriched_at'),
   savedAt: ts('saved_at').notNull(),
   readAt: ts('read_at'),
@@ -33,7 +34,7 @@ export const laterItems = pgTable('later_items', {
 ])
 
 export type LaterItemRow = typeof laterItems.$inferSelect
-export type LaterItem = Omit<LaterItemRow, 'readerContent' | 'estMinutesExplicit'>
+export type LaterItem = Omit<LaterItemRow, 'readerContent' | 'readerAttempts' | 'estMinutesExplicit'>
 
 export const scheduleChanges = pgTable('schedule_changes', {
   id: text('id').primaryKey(),

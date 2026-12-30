@@ -1,5 +1,5 @@
 {
-  "id": "83a70030-f013-4605-96c5-0f4d1e604918",
+  "id": "e64ef376-0bb9-4eda-9286-2dc4894ec07a",
   "prevId": "0cdf6db1-47e5-447f-9c9e-6794eae83a92",
   "version": "7",
   "dialect": "postgresql",
@@ -717,6 +717,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "reader_attempts": {
+          "name": "reader_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "enriched_at": {
           "name": "enriched_at",

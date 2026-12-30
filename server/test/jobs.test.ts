@@ -110,6 +110,7 @@ describe('shared background tick', () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
     const calls: [string, number][] = []
+    const laterPasses: boolean[] = []
     const record = (name: string) => { calls.push([name, Date.now()]) }
     const stop = startJobs({
       sync: {
@@ -118,7 +119,7 @@ describe('shared background tick', () => {
       },
       reschedule: async () => { record('plan'); return emptyPlan },
       ensureBriefs: async () => { record('briefs'); return [] },
-      refreshLater: async () => { record('later') },
+      refreshLater: async (hourly) => { record('later'); laterPasses.push(hourly) },
       archiveLater: async () => { record('archive'); return false },
       planDue: () => false,
       briefDue: () => false,
@@ -132,6 +133,7 @@ describe('shared background tick', () => {
       expect(calls).toEqual([])
       await vi.advanceTimersByTimeAsync(1)
       expect(calls).toEqual(['sync', 'later', 'plan', 'briefs'].map((name) => [name, 60 * MINUTE]))
+      expect(laterPasses).toEqual([false, true])
     } finally {
       stop()
       vi.useRealTimers()
