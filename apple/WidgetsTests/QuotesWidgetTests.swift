@@ -89,7 +89,11 @@ final class QuotesWidgetTests: XCTestCase {
 
     @MainActor
     private func poster(for styles: [Style], quotes: [WidgetQuote]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let ink = self.ink
+        let tile = self.tile
+        let canvas = self.canvas
+        let widgetSize = self.widgetSize
+        return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Florida / Quotes")
                     .font(.system(size: 17, weight: .bold, design: .rounded))
