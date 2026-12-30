@@ -56,15 +56,19 @@ private struct QuoteProvider: TimelineProvider {
 struct QuoteWidgetView: View {
     static let minimumPointSize: CGFloat = 9
     static let horizontalInset: CGFloat = 2
-    private static let pointSizes: [CGFloat] = [18, 17, 16, 15, 14, 13, 12, 11, 10.5, 10, 9.5, minimumPointSize]
+    static let pointSizes: [CGFloat] = [18, 17, 16, 15, 14, 13, 12, 11, 10.5, 10, 9.5, minimumPointSize]
 
     let quote: WidgetQuote
+    var typography = QuoteTypography(face: .newYork)
+    var ink: Color? = nil
 
     var body: some View {
         ViewThatFits(in: .vertical) {
+            ForEach(Self.pointSizes.filter { $0 >= 12 }, id: \.self) { size in
+                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: true, typography: typography, ink: ink)
+            }
             ForEach(Self.pointSizes, id: \.self) { size in
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: true)
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: false)
+                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: false, typography: typography, ink: ink)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -74,20 +78,42 @@ struct QuoteWidgetView: View {
     }
 }
 
+struct QuoteTypography: Hashable {
+    enum Face: Hashable {
+        case newYork, rounded, custom(String)
+    }
+
+    let face: Face
+    var tracking: CGFloat = 0
+    var lineSpacing: CGFloat = 0
+
+    func font(at size: CGFloat) -> Font {
+        switch face {
+        case .newYork: .system(size: size, weight: .semibold, design: .serif).italic()
+        case .rounded: .system(size: size, weight: .heavy, design: .rounded)
+        case .custom(let name): .custom(name, fixedSize: size)
+        }
+    }
+}
+
 struct QuoteWidgetText: View {
     let quote: WidgetQuote
     let pointSize: CGFloat
     let showsAuthor: Bool
+    let typography: QuoteTypography
+    let ink: Color?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: quote.text)
-                .font(.system(size: pointSize, weight: .medium))
-                .foregroundStyle(.primary)
+                .font(typography.font(at: pointSize))
+                .tracking(typography.tracking)
+                .lineSpacing(typography.lineSpacing)
+                .foregroundStyle(ink.map { AnyShapeStyle($0) } ?? AnyShapeStyle(HierarchicalShapeStyle.primary))
             if showsAuthor {
-                Text(verbatim: quote.author)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Text(verbatim: "— \(quote.author)")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(ink.map { AnyShapeStyle($0.opacity(0.82)) } ?? AnyShapeStyle(HierarchicalShapeStyle.secondary))
             }
         }
         .multilineTextAlignment(.leading)
