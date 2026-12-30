@@ -128,7 +128,7 @@ Manage the iPhone Quotes widget without another app build or server deploy. Chan
 | `edit_quote` | `{ id, text?, author? }` | `{ quote }`. Supply at least one field. The quote keeps its position. |
 | `delete_quote` | `{ id }` | `{ deleted }`. Removes the quote from the rotation. |
 
-Use a short, single-line quote. The tool allows at most 145 characters and rejects text estimated to use more than five lines at the widget's minimum size.
+Use a short, single-line quote. Add and edit allow at most 145 characters and reject text estimated to need more than five lines in New York Semibold Italic at 9 pt. Wide letters and long words can hit that limit sooner.
 
 Task objects returned by MCP carry a computed `appUrl`, for example `florida://tasks/<id>`; project objects carry `florida://projects/<id>`. Agenda task blocks also include the task's `appUrl`. These links do not change the HTTP sync payload. Opening them requires a compatible Florida app handler.
 

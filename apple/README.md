@@ -731,7 +731,8 @@ The widgets read the shared store directly and make no network requests:
   Ordering happens before the widget's row limit and stays due-focused regardless
   of the app's grouping choice. Agenda widgets keep their chronological order.
 - **Quotes** (Lock Screen rectangular): rotates hourly through the curated list
-  and opens Florida when tapped. The app's normal sync updates the list. Until
+  and opens Florida when tapped. It shows the author when the quote still fits
+  at 12 pt or larger in New York Semibold Italic. The app's normal sync updates the list. Until
   the first server list arrives, Quotes uses the seven bundled starters; an
   explicitly empty server list displays “No quotes.” Manage the list with the
   [MCP quote tools](../docs/MCP.md#lock-screen-quotes).

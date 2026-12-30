@@ -15,6 +15,7 @@ import { GoogleApiError } from '../src/google/client.js'
 import { mountMcp } from '../src/mcp.js'
 import { runScheduling } from '../src/scheduling.js'
 import { seed } from '../src/seed.js'
+import { quoteBody } from '../src/widget-quotes.js'
 import type { TaskSource } from '../src/task-source.js'
 import { createTestDb } from './db.js'
 import { FakeSync, testConfig as config } from './fixtures.js'
@@ -255,6 +256,7 @@ describe('Lock Screen quote tools', () => {
     expect(seeded.map((quote) => quote.author)).toEqual([
       'David Deutsch', 'Richard Feynman', 'Arthur C. Clarke', 'Alan Turing', 'Alan Kay', 'Steve Jobs', 'Albert Einstein',
     ])
+    for (const quote of seeded) expect(quoteBody.safeParse(quote).success, quote.author).toBe(true)
     expect(await sync()).toEqual(wire(seeded))
 
     expect((await call('add_quote', deutsch)).isError).toBe(true)
@@ -285,8 +287,10 @@ describe('Lock Screen quote tools', () => {
   })
 
   it.each([
+    `${deutsch.text}!`,
     'a '.repeat(80),
     'WWW '.repeat(25),
+    'W'.repeat(14),
     'W'.repeat(28),
     'Line one.\nLine two.',
   ])('rejects text beyond the widget budget without publishing: %s', async (text) => {

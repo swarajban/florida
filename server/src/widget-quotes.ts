@@ -8,8 +8,18 @@ import { badRequest, notFound } from './validation.js'
 const maxCharacters = 145
 const fitMessage = `Use a shorter, single-line quote (at most ${maxCharacters} characters) so it fits the small Lock Screen widget.`
 const nonPrinting = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
-const duoLineBudget = 135
+const duoLineBudget = 136
 const duoMaxLines = 5
+const spaceWidth = 2.25
+
+function newYorkItalicWidth(glyph: string): number {
+  if ("iljt.,:;!'’‘`|/".includes(glyph)) return 2.75
+  if ('Irf'.includes(glyph)) return 3.75
+  if ('mw'.includes(glyph)) return 7.5
+  if ('WM@%'.includes(glyph)) return 10
+  if (/[A-Z0-9&]/.test(glyph)) return 7
+  return glyph < '\x80' ? 5 : 10
+}
 
 function fitsWidget(text: string): boolean {
   if (nonPrinting.test(text)) return false
@@ -17,18 +27,13 @@ function fitsWidget(text: string): boolean {
   let used = 0
   for (const word of text.split(' ')) {
     let width = 0
-    for (const glyph of word) {
-      if ("ilIjtfr.,:;!'’‘`|/".includes(glyph)) width += 3.25
-      else if ('WMmw@%&QGO'.includes(glyph)) width += 9
-      else if (/[A-Z0-9]/.test(glyph)) width += 6.75
-      else width += glyph < '\x80' ? 5.25 : 10
-    }
+    for (const glyph of word) width += newYorkItalicWidth(glyph)
     if (width > duoLineBudget) return false
-    if (used + 3.25 + width > duoLineBudget && used > 0) {
+    if (used + spaceWidth + width > duoLineBudget && used > 0) {
       if (++lines > duoMaxLines) return false
       used = width
     } else {
-      used += (used === 0 ? 0 : 3.25) + width
+      used += (used === 0 ? 0 : spaceWidth) + width
     }
   }
   return true

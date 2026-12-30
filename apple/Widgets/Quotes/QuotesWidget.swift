@@ -54,17 +54,23 @@ private struct QuoteProvider: TimelineProvider {
 }
 
 struct QuoteWidgetView: View {
+    private struct LayoutOption: Hashable {
+        let size: CGFloat
+        let showsAuthor: Bool
+    }
+
     static let minimumPointSize: CGFloat = 9
     static let horizontalInset: CGFloat = 2
     private static let pointSizes: [CGFloat] = [18, 17, 16, 15, 14, 13, 12, 11, 10.5, 10, 9.5, minimumPointSize]
+    private static let layouts = pointSizes.filter { $0 >= 12 }.map { LayoutOption(size: $0, showsAuthor: true) }
+        + pointSizes.map { LayoutOption(size: $0, showsAuthor: false) }
 
     let quote: WidgetQuote
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(Self.pointSizes, id: \.self) { size in
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: true)
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: false)
+            ForEach(Self.layouts, id: \.self) { option in
+                QuoteWidgetText(quote: quote, pointSize: option.size, showsAuthor: option.showsAuthor)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -80,14 +86,13 @@ struct QuoteWidgetText: View {
     let showsAuthor: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: quote.text)
-                .font(.system(size: pointSize, weight: .medium))
-                .foregroundStyle(.primary)
+                .font(.system(size: pointSize, weight: .semibold, design: .serif).italic())
             if showsAuthor {
-                Text(verbatim: quote.author)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Text(verbatim: "— \(quote.author)")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .opacity(0.82)
             }
         }
         .multilineTextAlignment(.leading)
