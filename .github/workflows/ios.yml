@@ -27,7 +27,7 @@ on:
         type: string
         default: ''
       iphone_test_selector:
-        description: Optional space-separated iPhone test bundles, classes or methods for one focused UI-only job
+        description: Optional space-separated iPhone UI or widget test selectors for one focused job
         type: string
         default: ''
 
@@ -174,7 +174,7 @@ jobs:
           read -r -a selectors <<< "$IPHONE_TEST_SELECTOR"
           (( ${#selectors[@]} > 0 )) || exit 2
           for selector in "${selectors[@]}"; do
-            [[ "$selector" =~ ^Florida-iOSUITests(/[A-Za-z_][A-Za-z0-9_]*){0,2}$ ]] || exit 2
+            [[ "$selector" =~ ^Florida(-iOSUITests|WidgetsTests)(/[A-Za-z_][A-Za-z0-9_]*){0,2}$ ]] || exit 2
           done
       - run: brew install xcodegen
         timeout-minutes: 2

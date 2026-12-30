@@ -19,6 +19,20 @@ struct WidgetIntegrityTests {
                  deadlineType: .soft, dueAt: due.map(instant), createdAt: .distantPast, updatedAt: .distantPast)
     }
 
+    @Test func quotesUseTheBundledFallbackUntilTheServerSuppliesAList() throws {
+        let database = try AppDatabase.inMemory()
+        #expect(WidgetStore.quotes(from: nil) == WidgetQuote.bundled)
+        try database.apply(SyncResponse(cursor: "old-server"))
+        #expect(WidgetStore.quotes(from: database) == WidgetQuote.bundled)
+
+        let synced = WidgetQuote(text: "Test quote", author: "Test author")
+        try database.apply(SyncResponse(cursor: "ready", quotes: [synced]))
+        #expect(WidgetStore.quotes(from: database) == [synced])
+
+        try database.apply(SyncResponse(cursor: "removed", quotes: []))
+        #expect(WidgetStore.quotes(from: database).isEmpty)
+    }
+
     @Test func unavailableStoreRetriesLaterRatherThanImmediately() {
         let now = instant("2026-11-02T07:50:00Z")
         #expect(WidgetTaskTimeline.reloadDate(at: now, from: nil) == now.addingTimeInterval(30 * 60))
