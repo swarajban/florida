@@ -52,7 +52,15 @@ final class ReaderOrientation: NSObject, UIApplicationDelegate {
                     controller = current.presentedViewController
                 }
             }
-            if !reading { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            if !reading {
+                let orientation: UIInterfaceOrientation
+                if #available(iOS 26.0, *) {
+                    orientation = scene.effectiveGeometry.interfaceOrientation
+                } else {
+                    orientation = scene.interfaceOrientation
+                }
+                if orientation.isLandscape { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+            }
         }
     }
 }

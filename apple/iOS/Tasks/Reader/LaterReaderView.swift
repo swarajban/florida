@@ -19,6 +19,8 @@ struct LaterReaderView: View {
     @State private var position: Int
     @State private var showControls = true
     @State private var showType = false
+    private enum Presentation { case reading, settings, closing }
+    @State private var presentation: Presentation = .reading
 
     init(article: LaterArticle, original: URL?, markRead: (() -> Void)?) {
         self.article = article
@@ -63,7 +65,7 @@ struct LaterReaderView: View {
         .foregroundStyle(Color(uiColor: theme.ink))
         .background(Color(uiColor: theme.paper).ignoresSafeArea())
         .statusBarHidden()
-        .sheet(isPresented: $showType) { typePanel }
+        .sheet(isPresented: $showType, onDismiss: { presentation = .reading }) { typePanel }
     }
 
     private func turnPage(_ direction: Int) -> Bool {
@@ -76,20 +78,29 @@ struct LaterReaderView: View {
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            Button { dismiss() } label: {
+            Button {
+                presentation = .closing
+                dismiss()
+            } label: {
                 Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Close reader")
+            .accessibilityValue(presentation == .closing ? "Closing" : "")
+            .disabled(presentation == .settings)
             Spacer()
             Text("LATER")
                 .font(.caption2.weight(.semibold)).tracking(3)
                 .accessibilityHidden(true)
             Spacer()
-            Button { showType = true } label: {
+            Button {
+                presentation = .settings
+                showType = true
+            } label: {
                 Text("Aa").font(.system(size: 20, weight: .medium, design: .serif)).frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Reading settings")
+            .accessibilityValue(font.rawValue)
             if let original {
                 Link(destination: original) {
                     Image(systemName: "arrow.up.right").frame(width: 44, height: 44).contentShape(Rectangle())

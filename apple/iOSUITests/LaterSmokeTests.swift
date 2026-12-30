@@ -6,7 +6,7 @@ final class LaterSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-demoData", "YES", "-uiLaterFixture", "YES", "-uiReaderFixture", "YES",
-            "-uiTab", "tasks", "-uiAppearance", "light"]
+            "-uiTab", "tasks", "-uiSheet", "later", "-uiAppearance", "light"]
         app.launch()
         addTeardownBlock { @MainActor in
             let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -15,9 +15,6 @@ final class LaterSmokeTests: XCTestCase {
             self.add(screenshot)
         }
 
-        let later = app.buttons["tasks-later-toolbar"]
-        assertVisible(later, in: app)
-        later.tap()
         let story = element("later-item-test-story", in: app)
         assertVisible(story, in: app)
         story.tap()
@@ -27,7 +24,8 @@ final class LaterSmokeTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let place = progress.label
         XCTAssertNotEqual(start, place, "Reader progress before/after right tap: \(start) / \(place)")
-        app.buttons["Reading settings"].tap()
+        let settings = app.buttons["Reading settings"]
+        settings.tap()
         let font = element("later-reader-font", in: app)
         assertVisible(font, in: app)
         font.tap()
@@ -35,24 +33,37 @@ final class LaterSmokeTests: XCTestCase {
         assertVisible(georgia, in: app)
         georgia.tap()
         XCTAssertEqual(font.value as? String, "Georgia")
-        app.buttons["Done"].tap()
-        XCTAssertEqual(progress.label, place, "Reflow should preserve the text offset")
+        let done = app.buttons["Done"]
+        done.tap()
         let close = app.buttons["Close reader"]
+        let ready = close.wait(for: \.isEnabled, toEqual: true, timeout: 5)
+        guard ready, close.isHittable, !done.exists, progress.label == place else {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Reading settings dismissal"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTFail("Settings Done exists=\(done.exists); Close enabled=\(ready), exists=\(close.exists); "
+                    + "reflow progress should remain \(place), actual \(progress.exists ? progress.label : "missing")")
+            return
+        }
         close.tap()
-        guard close.waitForNonExistence(timeout: 5), story.isHittable else {
+        let laterList = app.navigationBars["Later"]
+        guard close.waitForNonExistence(timeout: 5), story.wait(for: \.isHittable, toEqual: true, timeout: 5),
+              laterList.exists else {
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "Reader close assertion"
             screenshot.lifetime = .keepAlways
             add(screenshot)
             let closeFrame = close.exists ? String(describing: close.frame) : "none"
+            let closeValue = close.exists ? (close.value as? String ?? "none") : "none"
             let storyFrame = story.exists ? String(describing: story.frame) : "none"
-            XCTFail("Close frame=\(closeFrame); Later item frame=\(storyFrame), hittable=\(story.isHittable); "
-                    + "progress exists=\(progress.exists)")
+            XCTFail("Close frame=\(closeFrame), value=\(closeValue); Later item frame=\(storyFrame), hittable=\(story.exists && story.isHittable); "
+                    + "Later navigation visible=\(laterList.exists); settings Done exists=\(done.exists); progress exists=\(progress.exists)")
             return
         }
         story.tap()
-        XCTAssertTrue(progress.waitForExistence(timeout: 5))
-        XCTAssertEqual(progress.label, place, "Reopening should preserve the text offset")
+        XCTAssertTrue(progress.waitForExistence(timeout: 5) && progress.label == place, "Reopening should restore \(place)")
+        XCTAssertEqual(settings.value as? String, "Georgia", "Reopening should preserve the selected font")
     }
 
     @MainActor

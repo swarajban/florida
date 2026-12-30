@@ -93,6 +93,12 @@ struct ReaderPaper: UIViewRepresentable {
 
         required init?(coder: NSCoder) { return nil }
 
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            guard let metrics = layout?.metrics else { return false }
+            return point.y >= metrics.top && point.y < metrics.top + metrics.measure.height
+                && super.point(inside: point, with: event)
+        }
+
         func updatePages() {
             setNeedsDisplay()
             guard let layout else { return }

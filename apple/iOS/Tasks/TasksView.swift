@@ -264,6 +264,7 @@ enum TasksRoute: Hashable {
     static var launchPath: [TasksRoute] {
         switch LaunchOptions.initialSheet {
         case "projects", "project": [.projects]
+        case "later" where LaunchOptions.demoData: [.later]
         default: []
         }
     }
