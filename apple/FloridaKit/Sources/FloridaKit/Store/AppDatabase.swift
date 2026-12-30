@@ -476,6 +476,19 @@ public final class AppDatabase: Sendable {
             try db.alter(table: "planSummary") { $0.add(column: "catchUpBlocks", .text).notNull().defaults(to: "[]") }
             try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
         }
+        migrator.registerMigration("v17-later-content") { db in
+            try db.alter(table: "laterItem") { $0.add(column: "contentVersion", .text) }
+            try db.create(table: "laterContent") { t in
+                t.primaryKey("itemId", .text).references("laterItem", onDelete: .cascade)
+                t.column("version", .text).notNull()
+                t.column("body", .blob).notNull()
+            }
+            try db.execute(sql: """
+                CREATE TRIGGER laterContentTombstone AFTER UPDATE OF deletedAt ON laterItem
+                WHEN new.deletedAt IS NOT NULL BEGIN DELETE FROM laterContent WHERE itemId = new.id; END
+                """)
+            try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
+        }
         return migrator
     }
 }

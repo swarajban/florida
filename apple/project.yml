@@ -106,7 +106,16 @@ targets:
           - CFBundleURLName: com.swarajban.florida
             CFBundleURLSchemes: [florida]
         UIBackgroundModes: [remote-notification]
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIAppFonts:
+          - Literata-Regular.ttf
+          - Literata-Bold.ttf
+          - Literata-Italic.ttf
+          - Literata-BoldItalic.ttf
+          - OpenDyslexic-Regular.otf
+          - OpenDyslexic-Bold.otf
+          - OpenDyslexic-Italic.otf
+          - OpenDyslexic-BoldItalic.otf
     entitlements:
       path: iOS/Florida.entitlements
       properties:

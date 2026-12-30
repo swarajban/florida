@@ -39,6 +39,7 @@ public actor SyncClient {
     private let diagnostics: DiagnosticsRecorder
     private var syncInProgress = false
     private var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    private var downloadingLaterContent = false
 
     /// Writes the server refused with a 4xx during the most recent push; the UI can show them.
     public private(set) var lastRejectedWrites: [RejectedWrite] = []
@@ -66,6 +67,28 @@ public actor SyncClient {
             throw failure
         }
         return pushed
+    }
+
+    public func prefetchLaterContent() async {
+        guard !downloadingLaterContent else { return }
+        downloadingLaterContent = true
+        defer { downloadingLaterContent = false }
+        guard let targets = try? database.laterContentNeedingDownload() else { return }
+        for (id, version) in targets {
+            guard !Task.isCancelled else { return }
+            var request = api.makeRequest(method: "GET", path: "api/later/\(id)/content")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            do {
+                let result = try await api.perform(request) as LaterContentResponse
+                if case .ready(let article) = result, article.itemId == id, article.version == version {
+                    try database.cacheLaterArticle(article)
+                }
+            } catch SyncError.unauthorized {
+                return
+            } catch {
+                continue
+            }
+        }
     }
 
     /// Pushes queued writes; see `pushQueue()`.

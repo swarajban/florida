@@ -178,6 +178,7 @@ extension AppModel {
         // listed in Settings, not folded into `lastError`.
         recordRejections(await syncClient.lastRejectedWrites)
         if let calendars = try? database?.calendars() { calendarActivation.reconcile(calendars) }
+        Task(priority: .utility) { await syncClient.prefetchLaterContent() }
         // A failed push still pulls, so the widgets may have something new either way.
         WidgetCenter.shared.reloadAllTimelines()
     }

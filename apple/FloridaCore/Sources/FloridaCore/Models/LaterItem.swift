@@ -31,11 +31,13 @@ public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
     public var source: Source
     public var updatedAt: Date
     public var deletedAt: Date?
+    public var contentVersion: String?
 
     public init(
         id: String, url: String, canonicalUrl: String, title: String, site: String, kind: Kind,
         estMinutes: Int? = nil, savedAt: Date, readAt: Date? = nil, archivedAt: Date? = nil,
-        source: Source, updatedAt: Date, deletedAt: Date? = nil, enrichedAt: Date? = nil
+        source: Source, updatedAt: Date, deletedAt: Date? = nil, enrichedAt: Date? = nil,
+        contentVersion: String? = nil
     ) {
         self.id = id
         self.url = url
@@ -51,6 +53,7 @@ public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
         self.source = source
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        self.contentVersion = contentVersion
     }
 
     public var status: Status {

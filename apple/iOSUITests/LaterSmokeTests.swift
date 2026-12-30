@@ -2,6 +2,45 @@ import XCTest
 
 final class LaterSmokeTests: XCTestCase {
     @MainActor
+    func testReaderTurnsPagesAndKeepsPlaceAfterChangingType() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiLaterFixture", "YES", "-uiReaderFixture", "YES",
+            "-uiTab", "tasks", "-uiAppearance", "light"]
+        app.launch()
+        addTeardownBlock { @MainActor in
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Later reader result"
+            screenshot.lifetime = .keepAlways
+            self.add(screenshot)
+        }
+
+        let later = app.buttons["tasks-later-toolbar"]
+        assertVisible(later, in: app)
+        later.tap()
+        let story = element("later-item-test-story", in: app)
+        assertVisible(story, in: app)
+        story.tap()
+        let progress = app.staticTexts["later-reader-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        let start = progress.label
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let place = progress.label
+        XCTAssertNotEqual(start, place, "Reader progress before/after right tap: \(start) / \(place)")
+        app.buttons["Reading settings"].tap()
+        let font = element("later-reader-font", in: app)
+        font.tap()
+        app.buttons["Georgia"].tap()
+        XCTAssertEqual(font.value as? String, "Georgia")
+        app.buttons["Done"].tap()
+        XCTAssertEqual(progress.label, place, "Reflow should preserve the text offset")
+        app.buttons["Close reader"].tap()
+        story.tap()
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertEqual(progress.label, place, "Reopening should preserve the text offset")
+    }
+
+    @MainActor
     func testLaterToolbarOpensQueue() {
         continueAfterFailure = false
         let app = XCUIApplication()
