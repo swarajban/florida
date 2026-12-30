@@ -73,6 +73,11 @@ final class QuotesWidgetTests: XCTestCase {
             notes.append("\(style.label) CHOSEN \(style.name) :: capacities \(capacities), suggested cap \(hardCap); \(settings)")
         }
 
+        let measurements = XCTAttachment(string: notes.joined(separator: "\n"))
+        measurements.name = "Quotes-Styles-Measurements"
+        measurements.lifetime = .keepAlways
+        add(measurements)
+
         let view = poster(for: selected, quotes: Array(quotes.prefix(2)))
         let renderer = ImageRenderer(content: view)
         renderer.scale = 4
@@ -81,10 +86,6 @@ final class QuotesWidgetTests: XCTestCase {
         preview.name = "Quotes-Styles-Duo"
         preview.lifetime = .keepAlways
         add(preview)
-        let measurements = XCTAttachment(string: notes.joined(separator: "\n"))
-        measurements.name = "Quotes-Styles-Measurements"
-        measurements.lifetime = .keepAlways
-        add(measurements)
     }
 
     @MainActor

@@ -54,9 +54,16 @@ private struct QuoteProvider: TimelineProvider {
 }
 
 struct QuoteWidgetView: View {
+    private struct LayoutOption: Hashable {
+        let size: CGFloat
+        let showsAuthor: Bool
+    }
+
     static let minimumPointSize: CGFloat = 9
     static let horizontalInset: CGFloat = 2
     static let pointSizes: [CGFloat] = [18, 17, 16, 15, 14, 13, 12, 11, 10.5, 10, 9.5, minimumPointSize]
+    private static let layouts = pointSizes.filter { $0 >= 12 }.map { LayoutOption(size: $0, showsAuthor: true) }
+        + pointSizes.map { LayoutOption(size: $0, showsAuthor: false) }
 
     let quote: WidgetQuote
     var typography = QuoteTypography(face: .newYork)
@@ -64,11 +71,8 @@ struct QuoteWidgetView: View {
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            ForEach(Self.pointSizes.filter { $0 >= 12 }, id: \.self) { size in
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: true, typography: typography, ink: ink)
-            }
-            ForEach(Self.pointSizes, id: \.self) { size in
-                QuoteWidgetText(quote: quote, pointSize: size, showsAuthor: false, typography: typography, ink: ink)
+            ForEach(Self.layouts, id: \.self) { option in
+                QuoteWidgetText(quote: quote, pointSize: option.size, showsAuthor: option.showsAuthor, typography: typography, ink: ink)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
