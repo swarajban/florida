@@ -1,10 +1,10 @@
-import { and, DrizzleQueryError, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, DrizzleQueryError, eq, getTableColumns, isNotNull, isNull } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import type { Db } from './db/client.js'
 import { laterItems } from './db/schema.js'
-import type { LaterItemRow } from './db/schema.js'
+import type { LaterItem } from './db/schema.js'
 import { writeTimestamp } from './db/sync-clock.js'
 import { isSafeSourceUrl } from './task-source.js'
 import { isoInstant, notFound } from './validation.js'
@@ -30,15 +30,17 @@ export const laterPage = z.object({
 })
 
 export const unreadLater = and(isNull(laterItems.archivedAt), isNull(laterItems.readAt), isNull(laterItems.deletedAt))!
-export const defaultLaterMinutes = (kind: LaterItemRow['kind']): number => kind === 'video' ? 10 : 5
-export const needsLaterEnrichment = (item: LaterItemRow): boolean =>
-  item.enrichedAt === null && item.archivedAt === null && item.deletedAt === null
+const { readerContent, estMinutesExplicit, ...laterItemFields } = getTableColumns(laterItems)
+export { laterItemFields }
+export const defaultLaterMinutes = (kind: LaterItem['kind']): number => kind === 'video' ? 10 : 5
+export const needsLaterEnrichment = (item: LaterItem): boolean =>
+  item.enrichedAt === null && item.deletedAt === null
 
 export function listLater(db: Db, { status, limit, offset }: z.infer<typeof laterPage>) {
   const state = status === 'archived' ? isNotNull(laterItems.archivedAt)
     : status === 'all' ? undefined
     : and(isNull(laterItems.archivedAt), status === 'read' ? isNotNull(laterItems.readAt) : isNull(laterItems.readAt))
-  return db.select().from(laterItems).where(and(isNull(laterItems.deletedAt), state))
+  return db.select(laterItemFields).from(laterItems).where(and(isNull(laterItems.deletedAt), state))
     .orderBy(laterItems.savedAt, laterItems.id).limit(limit).offset(offset)
 }
 
@@ -47,14 +49,14 @@ function stateValues({ action, at }: z.infer<typeof laterAction>) {
   return { readAt: action === 'read' ? when : null, archivedAt: action === 'archive' ? when : null }
 }
 
-export async function saveLater(db: Db, id: string, body: z.infer<typeof laterPut>): Promise<LaterItemRow> {
+export async function saveLater(db: Db, id: string, body: z.infer<typeof laterPut>): Promise<LaterItem> {
   const url = new URL(body.url)
   url.hash = ''
   const kind = body.kind ?? (/(^|\.)(youtube\.com|youtu\.be|vimeo\.com)\.?$/.test(url.hostname) ? 'video' : 'article')
   const state = body.state === undefined ? undefined : stateValues(body.state)
   const insert = db.insert(laterItems).values({
     id, url: body.url, canonicalUrl: url.href, title: body.title || url.hostname, site: url.hostname, kind,
-    estMinutes: body.estMinutes ?? null, source: body.source,
+    estMinutes: body.estMinutes ?? null, estMinutesExplicit: body.estMinutes !== undefined, source: body.source,
     savedAt: body.savedAt === undefined ? writeTimestamp : new Date(body.savedAt),
     updatedAt: writeTimestamp,
     ...state,
@@ -65,7 +67,7 @@ export async function saveLater(db: Db, id: string, body: z.infer<typeof laterPu
       target: laterItems.id,
       set: { ...state, updatedAt: writeTimestamp },
       setWhere: and(isNull(laterItems.deletedAt), eq(laterItems.url, body.url))!,
-    })).returning().catch((error: unknown) => {
+    })).returning(laterItemFields).catch((error: unknown) => {
       if (error instanceof DrizzleQueryError) throw new Error('Could not save Later item')
       throw error
     })
@@ -76,15 +78,15 @@ export async function saveLater(db: Db, id: string, body: z.infer<typeof laterPu
   return item
 }
 
-export async function getLater(db: Db, id: string): Promise<LaterItemRow> {
-  const [item] = await db.select().from(laterItems).where(eq(laterItems.id, id))
+export async function getLater(db: Db, id: string): Promise<LaterItem> {
+  const [item] = await db.select(laterItemFields).from(laterItems).where(eq(laterItems.id, id))
   if (item === undefined) throw notFound('Later item')
   return item
 }
 
-export async function setLaterState(db: Db, id: string, action: z.infer<typeof laterAction>): Promise<LaterItemRow> {
+export async function setLaterState(db: Db, id: string, action: z.infer<typeof laterAction>): Promise<LaterItem> {
   const [item] = await db.update(laterItems).set({ ...stateValues(action), updatedAt: writeTimestamp })
-    .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning()
+    .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning(laterItemFields)
   if (item === undefined) throw notFound('Later item')
   return item
 }
@@ -96,6 +98,13 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
     offset: z.coerce.number().int().min(0).max(2147483647).default(0),
   }).parse(c.req.query())) }))
   app.get(`${path}/:id`, async (c) => c.json(await getLater(db, c.req.param('id'))))
+  app.get(`${path}/:id/content`, async (c) => {
+    const itemId = c.req.param('id')
+    const [item] = await db.select({ content: laterItems.readerContent }).from(laterItems)
+      .where(and(eq(laterItems.id, itemId), isNull(laterItems.deletedAt)))
+    if (!item) throw notFound('Later item')
+    return c.json({ itemId, ...(item.content ?? { status: 'pending' as const }) })
+  })
   app.put(`${path}/:id`, async (c) => {
     const item = await saveLater(db, laterId.parse(c.req.param('id')), laterPut.parse(await c.req.json()))
     publish(needsLaterEnrichment(item))
@@ -108,7 +117,9 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
   })
   app.delete(`${path}/:id`, async (c) => {
     const id = c.req.param('id')
-    const [item] = await db.update(laterItems).set({ deletedAt: writeTimestamp, updatedAt: writeTimestamp })
+    const [item] = await db.update(laterItems).set({
+      readerContent: null, contentVersion: null, deletedAt: writeTimestamp, updatedAt: writeTimestamp,
+    })
       .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning({ id: laterItems.id })
     if (item === undefined) await getLater(db, id)
     else publish(false)

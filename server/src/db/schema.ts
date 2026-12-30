@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 import { DEFAULT_CATCH_UP } from '../config.js'
 import type { RecurrenceRule, RecurringTaskTemplate } from '../recurrence.js'
+import type { ReaderContent } from '../later-reader.js'
 import type { TaskSource } from '../task-source.js'
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
@@ -15,6 +16,9 @@ export const laterItems = pgTable('later_items', {
   site: text('site').notNull(),
   kind: text('kind', { enum: ['article', 'video', 'other'] }).notNull(),
   estMinutes: integer('est_minutes'),
+  estMinutesExplicit: boolean('est_minutes_explicit').notNull().default(false),
+  contentVersion: text('content_version'),
+  readerContent: jsonb('reader_content').$type<ReaderContent>(),
   enrichedAt: ts('enriched_at'),
   savedAt: ts('saved_at').notNull(),
   readAt: ts('read_at'),
@@ -22,9 +26,14 @@ export const laterItems = pgTable('later_items', {
   source: text('source', { enum: ['share', 'mcp', 'manual'] }).notNull(),
   updatedAt: ts('updated_at').notNull(),
   deletedAt: ts('deleted_at'),
-}, (table) => [index('later_items_updated_idx').on(table.updatedAt)])
+}, (table) => [
+  index('later_items_updated_idx').on(table.updatedAt),
+  index('later_items_reader_pending_idx').on(table.savedAt, table.id)
+    .where(sql`${table.deletedAt} is null and ${table.readerContent} is null`),
+])
 
 export type LaterItemRow = typeof laterItems.$inferSelect
+export type LaterItem = Omit<LaterItemRow, 'readerContent' | 'estMinutesExplicit'>
 
 export const scheduleChanges = pgTable('schedule_changes', {
   id: text('id').primaryKey(),

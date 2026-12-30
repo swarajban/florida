@@ -1,10 +1,16 @@
 import { DAY } from '@florida/scheduler'
-import { and, eq, isNull, lt } from 'drizzle-orm'
+import { and, eq, isNull, lt, sql } from 'drizzle-orm'
 import type { Db } from './db/client.js'
 import { laterItems } from './db/schema.js'
 import { writeTimestamp } from './db/sync-clock.js'
 import { unreadLater } from './later.js'
 import { fetchLaterMetadata } from './later-metadata.js'
+import type { LaterEnrichment } from './later-metadata.js'
+import { noReaderText } from './later-reader.js'
+
+type Enrich = (item: Parameters<typeof fetchLaterMetadata>[0]) => Promise<
+  Omit<LaterEnrichment, 'content'> & Partial<Pick<LaterEnrichment, 'content'>>
+>
 
 export async function archiveStaleLater(db: Db, now = new Date()): Promise<boolean> {
   const archived = await db.update(laterItems).set({ archivedAt: now, updatedAt: writeTimestamp })
@@ -13,17 +19,27 @@ export async function archiveStaleLater(db: Db, now = new Date()): Promise<boole
   return archived.length > 0
 }
 
-export async function enrichPendingLater(db: Db, fetchMetadata = fetchLaterMetadata): Promise<boolean> {
-  const livePending = and(isNull(laterItems.deletedAt), isNull(laterItems.archivedAt), isNull(laterItems.enrichedAt))!
+export async function enrichPendingLater(db: Db, fetchMetadata: Enrich = fetchLaterMetadata): Promise<boolean> {
+  const livePending = and(isNull(laterItems.deletedAt), isNull(laterItems.readerContent))!
   const batchSize = 4
   let changed = false
   try {
     for (;;) {
-      const queue = await db.select().from(laterItems).where(livePending)
+      const { id, url, title, site, kind, estMinutes, estMinutesExplicit } = laterItems
+      const queue = await db.select({ id, url, title, site, kind, estMinutes, estMinutesExplicit }).from(laterItems).where(livePending)
         .orderBy(laterItems.savedAt, laterItems.id).limit(batchSize)
       const written = await Promise.allSettled(queue.map(async (item) => {
-        const enriched = await fetchMetadata(item)
-        return db.update(laterItems).set({ ...enriched, enrichedAt: writeTimestamp, updatedAt: writeTimestamp })
+        const { content = noReaderText, ...enriched } = await fetchMetadata({
+          ...item, estMinutes: item.estMinutesExplicit ? item.estMinutes : null,
+        })
+        return db.update(laterItems).set({
+          ...enriched,
+          estMinutes: content.status === 'unavailable' ? item.estMinutes ?? enriched.estMinutes : enriched.estMinutes,
+          readerContent: content,
+          contentVersion: content.status === 'ready' ? content.version : null,
+          enrichedAt: sql`coalesce(${laterItems.enrichedAt}, ${writeTimestamp})`,
+          updatedAt: writeTimestamp,
+        })
           .where(and(eq(laterItems.id, item.id), livePending)).returning({ id: laterItems.id })
       }))
       if (written.some((result) => result.status === 'rejected')) throw new Error()
@@ -35,7 +51,7 @@ export async function enrichPendingLater(db: Db, fetchMetadata = fetchLaterMetad
   }
 }
 
-export function createLaterRefresh(db: Db, onEnriched: () => void, fetchMetadata = fetchLaterMetadata) {
+export function createLaterRefresh(db: Db, onEnriched: () => void, fetchMetadata: Enrich = fetchLaterMetadata) {
   let active: Promise<void> | undefined
   let requested = false
   let retry = false

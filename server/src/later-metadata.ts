@@ -7,11 +7,16 @@ import { loadBuffer } from 'cheerio'
 import ipaddr from 'ipaddr.js'
 import { defaultLaterMinutes } from './later.js'
 import type { LaterItemRow } from './db/schema.js'
+import { blockedReaderText, noReaderText, readerString, readyReaderText } from './later-reader.js'
+import type { ReaderContent } from './later-reader.js'
+import { parseLaterWeb } from './later-web.js'
+import { laterXEndpoint, parseLaterX } from './later-x.js'
 
-const MAX_BYTES = 1024 * 1024
+const MAX_BYTES = 2 * 1024 * 1024
 const MAX_REDIRECTS = 3
 type Metadata = Pick<LaterItemRow, 'title' | 'site' | 'kind' | 'estMinutes'>
 type Capture = Pick<LaterItemRow, 'url' | keyof Metadata>
+export type LaterEnrichment = Metadata & { content: ReaderContent }
 
 export function parseLaterMetadata(html: Buffer, item: Capture, hostname = new URL(item.url).hostname): Metadata {
   const $ = loadBuffer(html)
@@ -57,8 +62,8 @@ export function parseLaterMetadata(html: Buffer, item: Capture, hostname = new U
     if (words > 0) minutes = Math.ceil(words / 230)
   }
   return {
-    title: (meta('og:title') ?? text(primary?.headline) ?? text(primary?.name) ?? text($('title').text()) ?? item.title).slice(0, 200),
-    site: (meta('og:site_name') ?? hostname).slice(0, 200),
+    title: readerString((meta('og:title') ?? text(primary?.headline) ?? text(primary?.name) ?? text($('title').text()) ?? item.title).slice(0, 200)),
+    site: readerString((meta('og:site_name') ?? hostname).slice(0, 200)),
     kind,
     estMinutes: item.estMinutes ?? Math.min(1440, minutes ?? defaultLaterMinutes(kind)),
   }
@@ -71,11 +76,11 @@ export function isPublicLaterAddress(address: string): boolean {
   return ip instanceof ipaddr.IPv4 || (ip.parts[0]! & 0xe000) === 0x2000
 }
 
-function getHtml(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
+function getResponse(url: URL, signal: AbortSignal, accept: string): Promise<IncomingMessage> {
   const request = url.protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
     request(url, {
-      agent: false, signal, headers: { accept: 'text/html, application/xhtml+xml' },
+      agent: false, signal, headers: { accept, 'user-agent': 'FloridaReader/1.0' },
       lookup(hostname, options, done) {
         lookup(hostname, { all: true, family: options.family }, (err, addresses) => {
           const publicAddresses = addresses?.filter(({ address }) => isPublicLaterAddress(address)) ?? []
@@ -89,37 +94,70 @@ function getHtml(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
   })
 }
 
-export async function fetchLaterMetadata(item: Capture): Promise<Metadata> {
+async function fetchLaterPage(url: URL, accept: string, contentType: RegExp, signal: AbortSignal) {
+  for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
+    const hostname = url.hostname.replace(/^\[|\]$/g, '')
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port
+      || (isIP(hostname) !== 0 ? !isPublicLaterAddress(hostname) : !hostname.includes('.'))) break
+    const response = await getResponse(url, signal, accept)
+    const status = response.statusCode ?? 0
+    const headers = response.headers
+    if ([301, 302, 303, 307, 308].includes(status) && headers.location) {
+      response.destroy()
+      url = new URL(headers.location, url)
+      continue
+    }
+    if (status < 200 || status >= 300 || !contentType.test(headers['content-type'] ?? '')
+      || Number(headers['content-length']) > MAX_BYTES) {
+      response.destroy()
+      return { url, status }
+    }
+    let size = 0
+    const chunks: Buffer[] = []
+    for await (const chunk of response as AsyncIterable<Buffer>) {
+      size += chunk.length
+      if (size > MAX_BYTES) {
+        response.destroy()
+        return { url, status }
+      }
+      chunks.push(chunk)
+    }
+    return { url, status, body: Buffer.concat(chunks, size) }
+  }
+  return undefined
+}
+
+export async function fetchLaterMetadata(item: Capture): Promise<LaterEnrichment> {
   const fallback = { title: item.title, site: item.site, kind: item.kind, estMinutes: item.estMinutes ?? defaultLaterMinutes(item.kind) }
   try {
-    let url = new URL(item.url)
-    const signal = AbortSignal.timeout(5_000)
-    for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-      const hostname = url.hostname.replace(/^\[|\]$/g, '')
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port
-        || (isIP(hostname) !== 0 ? !isPublicLaterAddress(hostname) : !hostname.includes('.'))) break
-      const response = await getHtml(url, signal)
-      const status = response.statusCode ?? 0
-      const headers = response.headers
-      if ([301, 302, 303, 307, 308].includes(status) && headers.location) {
-        response.destroy()
-        url = new URL(headers.location, url)
-        continue
+    const url = new URL(item.url)
+    const signal = AbortSignal.timeout(8_000)
+    let x = laterXEndpoint(url)
+    const page = x ? undefined : await fetchLaterPage(url, 'text/html, application/xhtml+xml', /^(text\/html|application\/xhtml\+xml)(?:;|$)/i, signal)
+    x ??= page ? laterXEndpoint(page.url) : undefined
+    if (x && !url.username && !url.password && !url.port) {
+      const result = await fetchLaterPage(x.url, 'application/json', /^application\/json(?:;|$)/i, signal)
+      const article = result?.body && parseLaterX(JSON.parse(result.body.toString('utf8')) as unknown, x.id)
+      const content = article ? readyReaderText(article) : noReaderText
+      if (content.status === 'ready') {
+        return {
+          ...fallback, title: content.title, site: content.site, kind: 'article', content,
+          estMinutes: item.estMinutes ?? Math.min(1440, Math.ceil(content.wordCount / 230)),
+        }
       }
-      if (status < 200 || status >= 300 || !/^(text\/html|application\/xhtml\+xml)(?:;|$)/i.test(headers['content-type'] ?? '')
-        || Number(headers['content-length']) > MAX_BYTES) {
-        response.destroy()
-        break
-      }
-      let size = 0
-      const chunks: Buffer[] = []
-      for await (const chunk of response as AsyncIterable<Buffer>) {
-        size += chunk.length
-        if (size > MAX_BYTES) return fallback
-        chunks.push(chunk)
-      }
-      return parseLaterMetadata(Buffer.concat(chunks), item, hostname)
+      return { ...fallback, content }
     }
+    if (page?.body) {
+      const content = parseLaterWeb(page.body, page.url)
+      if (content === blockedReaderText) return { ...fallback, content }
+      const metadata = parseLaterMetadata(page.body, item, page.url.hostname)
+      return {
+        ...metadata, content,
+        ...(content.status === 'ready' && metadata.kind !== 'video'
+          ? { estMinutes: item.estMinutes ?? Math.min(1440, Math.ceil(content.wordCount / 230)) } : {}),
+      }
+    }
+    if (page && [401, 402, 403].includes(page.status)) return { ...fallback, content: blockedReaderText }
   } catch {}
-  return fallback
+  return { ...fallback, content: noReaderText }
 }

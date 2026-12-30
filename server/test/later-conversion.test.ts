@@ -41,7 +41,7 @@ it('converts only the matching title and URL pairs, safely reusing a previously 
     await saveLater(db, 'existing', { ...notion, source: 'manual' })
     const existing = await setLaterState(db, 'existing', { action: 'read' })
     const result = await applyTwice(db)
-    expect(result.items).toEqual([existing, expect.objectContaining({
+    expect(result.items).toEqual([{ ...existing, readerContent: null, estMinutesExplicit: false }, expect.objectContaining({
       id: 'later:task:factory', title: factory.title, url: factory.url, savedAt: createdAt, archivedAt: null, readAt: null,
     })])
     expect(result.tasks.filter((row) => row.deletedAt !== null).map((row) => row.id)).toEqual(['factory', 'notion'])

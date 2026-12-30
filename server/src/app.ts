@@ -42,7 +42,7 @@ import type { GoogleAccountRow } from './db/schema.js'
 import { eventBlockingPatch, eventBody, setEventBlocksDay, softDeleteEvent, upsertEvent } from './events.js'
 import { GoogleApiError, GoogleTokenError, authorizationUrl, exchangeCode } from './google/client.js'
 import type { CalendarSyncService } from './google/sync.js'
-import { mountLater } from './later.js'
+import { laterItemFields, mountLater } from './later.js'
 import { mountMcp } from './mcp.js'
 import {
   clearDayOverride,
@@ -289,7 +289,7 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
     const projectRows = await db.select().from(projects).where(changedAfter(projects.updatedAt))
     const dayOverrideRows = await db.select().from(dayOverrides).where(changedAfter(dayOverrides.updatedAt))
     const taskRows = await db.select().from(tasks).where(changedAfter(tasks.updatedAt))
-    const laterRows = await db.select().from(laterItems).where(changedAfter(laterItems.updatedAt))
+    const laterRows = await db.select(laterItemFields).from(laterItems).where(changedAfter(laterItems.updatedAt))
     const eventRows = await db
       .select(getTableColumns(events))
       .from(events)
