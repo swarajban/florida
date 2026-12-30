@@ -71,7 +71,7 @@ const stopJobs = startJobs({
   reschedule,
   changes,
   archiveLater: () => archiveStaleLater(db),
-  refreshLater: later.refresh,
+  refreshLater: (hourly) => later.refresh(false, hourly),
   laterPending: later.isPending,
   planDue: (now) => planTiming === undefined || planTiming.nextReplanAt <= now,
   refreshAllDayJudgments: () => refreshAllDayJudgments(db),
