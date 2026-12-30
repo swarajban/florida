@@ -37,7 +37,19 @@ final class LaterSmokeTests: XCTestCase {
         XCTAssertEqual(font.value as? String, "Georgia")
         app.buttons["Done"].tap()
         XCTAssertEqual(progress.label, place, "Reflow should preserve the text offset")
-        app.buttons["Close reader"].tap()
+        let close = app.buttons["Close reader"]
+        close.tap()
+        guard close.waitForNonExistence(timeout: 5), story.isHittable else {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Reader close assertion"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let closeFrame = close.exists ? String(describing: close.frame) : "none"
+            let storyFrame = story.exists ? String(describing: story.frame) : "none"
+            XCTFail("Close frame=\(closeFrame); Later item frame=\(storyFrame), hittable=\(story.isHittable); "
+                    + "progress exists=\(progress.exists)")
+            return
+        }
         story.tap()
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         XCTAssertEqual(progress.label, place, "Reopening should preserve the text offset")

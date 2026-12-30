@@ -79,11 +79,8 @@ struct LaterView: View {
                 .ignoresSafeArea()
         }
         .fullScreenCover(item: $reading, onDismiss: { ReaderOrientation.setReading(false) }) { reading in
-            LaterReaderView(article: reading.article, original: reading.item.openURL, close: { self.reading = nil },
-                markRead: reading.item.status == .read ? nil : {
-                    update(reading.item, .read)
-                    self.reading = nil
-                })
+            LaterReaderView(article: reading.article, original: reading.item.openURL,
+                            markRead: reading.item.status == .read ? nil : { update(reading.item, .read) })
                 .onAppear { ReaderOrientation.setReading(true) }
                 .onDisappear { ReaderOrientation.setReading(false) }
         }

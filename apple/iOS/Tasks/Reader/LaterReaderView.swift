@@ -4,10 +4,10 @@ import SwiftUI
 struct LaterReaderView: View {
     let article: LaterArticle
     let original: URL?
-    let close: () -> Void
     let markRead: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @AppStorage("later-reader.font") private var font = ReaderFont.literata
     @AppStorage("later-reader.size") private var size = 22
@@ -20,10 +20,9 @@ struct LaterReaderView: View {
     @State private var showControls = true
     @State private var showType = false
 
-    init(article: LaterArticle, original: URL?, close: @escaping () -> Void, markRead: (() -> Void)?) {
+    init(article: LaterArticle, original: URL?, markRead: (() -> Void)?) {
         self.article = article
         self.original = original
-        self.close = close
         self.markRead = markRead
         _position = State(initialValue: UserDefaults.standard.integer(forKey: Self.positionKey(article)))
     }
@@ -77,8 +76,10 @@ struct LaterReaderView: View {
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            Button(action: close) { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                .accessibilityLabel("Close reader")
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close reader")
             Spacer()
             Text("LATER")
                 .font(.caption2.weight(.semibold)).tracking(3)
@@ -86,11 +87,14 @@ struct LaterReaderView: View {
             Spacer()
             Button { showType = true } label: {
                 Text("Aa").font(.system(size: 20, weight: .medium, design: .serif)).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Reading settings")
             if let original {
-                Link(destination: original) { Image(systemName: "arrow.up.right").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Open original")
+                Link(destination: original) {
+                    Image(systemName: "arrow.up.right").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Open original")
             }
         }
         .buttonStyle(.plain)
@@ -101,8 +105,13 @@ struct LaterReaderView: View {
     private func footer(_ percent: Int) -> some View {
         HStack {
             if percent == 100, let markRead {
-                Button(action: markRead) { Label("Mark read", systemImage: "checkmark.circle").font(.subheadline.weight(.medium)) }
-                    .buttonStyle(.plain)
+                Button {
+                    markRead()
+                    dismiss()
+                } label: {
+                    Label("Mark read", systemImage: "checkmark.circle").font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.plain)
             }
             Spacer()
             Text("\(percent)%")
