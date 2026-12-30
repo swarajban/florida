@@ -85,6 +85,7 @@ struct LaterView: View {
                     self.reading = nil
                 })
                 .onAppear { ReaderOrientation.setReading(true) }
+                .onDisappear { ReaderOrientation.setReading(false) }
         }
         .alert("Finished?", isPresented: Binding(
             get: { finishedItem != nil }, set: { if !$0 { finishedItem = nil } }

@@ -29,8 +29,11 @@ final class LaterSmokeTests: XCTestCase {
         XCTAssertNotEqual(start, place, "Reader progress before/after right tap: \(start) / \(place)")
         app.buttons["Reading settings"].tap()
         let font = element("later-reader-font", in: app)
+        assertVisible(font, in: app)
         font.tap()
-        app.buttons["Georgia"].tap()
+        let georgia = app.buttons["Georgia"]
+        assertVisible(georgia, in: app)
+        georgia.tap()
         XCTAssertEqual(font.value as? String, "Georgia")
         app.buttons["Done"].tap()
         XCTAssertEqual(progress.label, place, "Reflow should preserve the text offset")

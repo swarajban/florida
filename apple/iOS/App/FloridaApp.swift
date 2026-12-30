@@ -42,6 +42,7 @@ final class ReaderOrientation: NSObject, UIApplicationDelegate {
     }
 
     static func setReading(_ reading: Bool) {
+        guard Self.reading != reading else { return }
         Self.reading = reading
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows {

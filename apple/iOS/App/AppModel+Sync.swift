@@ -17,7 +17,10 @@ extension AppModel {
         stopMidnightWatcher()
         sceneIsActive = phase == .active
         DiagnosticsRecorder.shared.record("navigation", "scene-phase", ["active": .value(String(sceneIsActive))])
-        guard sceneIsActive else { return }
+        guard sceneIsActive else {
+            if let syncClient { Task { await syncClient.cancelLaterContentPrefetch() } }
+            return
+        }
         database?.refreshExternalChanges()
         anchorToTodayIfDayChanged()
         startMidnightWatcher()
@@ -105,6 +108,7 @@ extension AppModel {
             return
         }
         serverConfig = config
+        if let syncClient { Task { await syncClient.cancelLaterContentPrefetch() } }
         if let database {
             syncClient = SyncClient(database: database, config: config)
         }
@@ -178,7 +182,7 @@ extension AppModel {
         // listed in Settings, not folded into `lastError`.
         recordRejections(await syncClient.lastRejectedWrites)
         if let calendars = try? database?.calendars() { calendarActivation.reconcile(calendars) }
-        Task(priority: .utility) { await syncClient.prefetchLaterContent() }
+        if sceneIsActive, self.syncClient === syncClient { await syncClient.prefetchLaterContent() }
         // A failed push still pulls, so the widgets may have something new either way.
         WidgetCenter.shared.reloadAllTimelines()
     }

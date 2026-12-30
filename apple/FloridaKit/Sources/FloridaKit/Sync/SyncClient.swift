@@ -39,7 +39,8 @@ public actor SyncClient {
     private let diagnostics: DiagnosticsRecorder
     private var syncInProgress = false
     private var syncWaiters: [CheckedContinuation<Void, Never>] = []
-    private var downloadingLaterContent = false
+    private var laterContentTask: Task<Void, Never>?
+    private var laterContentRequested = false
 
     /// Writes the server refused with a 4xx during the most recent push; the UI can show them.
     public private(set) var lastRejectedWrites: [RejectedWrite] = []
@@ -69,24 +70,45 @@ public actor SyncClient {
         return pushed
     }
 
-    public func prefetchLaterContent() async {
-        guard !downloadingLaterContent else { return }
-        downloadingLaterContent = true
-        defer { downloadingLaterContent = false }
-        guard let targets = try? database.laterContentNeedingDownload() else { return }
-        for (id, version) in targets {
-            guard !Task.isCancelled else { return }
-            var request = api.makeRequest(method: "GET", path: "api/later/\(id)/content")
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            do {
-                let result = try await api.perform(request) as LaterContentResponse
-                if case .ready(let article) = result, article.itemId == id, article.version == version {
-                    try database.cacheLaterArticle(article)
+    @discardableResult
+    public func prefetchLaterContent() -> Task<Void, Never> {
+        laterContentRequested = true
+        if let laterContentTask { return laterContentTask }
+        let task = Task(priority: .utility) { await drainLaterContent() }
+        laterContentTask = task
+        return task
+    }
+
+    public func cancelLaterContentPrefetch() {
+        laterContentRequested = false
+        laterContentTask?.cancel()
+    }
+
+    private func drainLaterContent() async {
+        defer {
+            laterContentTask = nil
+            if laterContentRequested { prefetchLaterContent() }
+        }
+        var attempted: [String: Set<String>] = [:]
+        while laterContentRequested && !Task.isCancelled {
+            laterContentRequested = false
+            guard let targets = try? database.laterContentNeedingDownload() else { return }
+            for (id, version) in targets where attempted[id, default: []].insert(version).inserted {
+                guard !Task.isCancelled else { return }
+                var request = api.makeRequest(method: "GET", path: "api/later/\(id)/content")
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                do {
+                    let result = try await api.perform(request) as LaterContentResponse
+                    guard !Task.isCancelled else { return }
+                    if case .ready(let article) = result, article.itemId == id, article.version == version {
+                        try database.cacheLaterArticle(article)
+                    }
+                } catch SyncError.unauthorized {
+                    if !Task.isCancelled { laterContentRequested = false }
+                    return
+                } catch {
+                    continue
                 }
-            } catch SyncError.unauthorized {
-                return
-            } catch {
-                continue
             }
         }
     }
