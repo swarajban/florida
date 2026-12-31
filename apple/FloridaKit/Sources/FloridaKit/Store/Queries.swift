@@ -1154,8 +1154,11 @@ extension AppDatabase {
             }
             switch serverCopy {
             case .live(let row):
-                if let item = row as? LaterItem {
+                if var item = row as? LaterItem {
                     try Self.clearLaterCreation(db, id: write.entityId)
+                    let discarded = try write.laterEdits()
+                    if !item.includesLabels && discarded.labels != nil { item.labels = [] }
+                    if !item.includesFavorite && discarded.isFavorite != nil { item.isFavorite = false }
                     try Self.saveLaterCopy(db, item: item, local: LaterItem.fetchOne(db, id: item.id))
                     break
                 }

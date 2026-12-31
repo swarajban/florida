@@ -50,7 +50,6 @@ extension AppDatabase {
                 title: title.flatMap { $0.isEmpty ? nil : $0 } ?? host, site: host,
                 kind: kind, savedAt: now, source: source, updatedAt: now)
             try item.insert(db)
-            try db.execute(sql: "INSERT INTO syncState (key, value) VALUES (?, '1')", arguments: ["later-unconfirmed:\(id)"])
             try Self.enqueueLaterCapture(db, item: item, edits: LaterEdits(), now: now)
             return item
         }
@@ -72,11 +71,12 @@ extension AppDatabase {
         try writer.write { db in
             guard var item = try LaterItem.fetchOne(db, id: id), item.deletedAt == nil
             else { throw LaterWriteError.itemNoLongerExists }
-            var combined = try Self.pendingLaterWrite(db, id: id)?.laterEdits() ?? LaterEdits()
+            let unconfirmed = try Self.unconfirmedLaterEdits(db, id: id)
+            var combined = try Self.pendingLaterWrite(db, id: id)?.laterEdits() ?? unconfirmed ?? LaterEdits()
             combined.merge(edits)
             combined.apply(to: &item)
             try item.update(db)
-            if try Self.laterCreationUnconfirmed(db, id: id) {
+            if unconfirmed != nil {
                 try Self.enqueueLaterCapture(db, item: item, edits: combined, now: now)
             } else {
                 try Self.enqueue(db, entity: .laterItem, id: id, op: .patch, body: JSONCoding.encoder.encode(combined), now: now)
@@ -89,7 +89,19 @@ extension AppDatabase {
     }
 
     static func laterCreationUnconfirmed(_ db: Database, id: String) throws -> Bool {
-        try String.fetchOne(db, sql: "SELECT value FROM syncState WHERE key = ?", arguments: ["later-unconfirmed:\(id)"]) != nil
+        try unconfirmedLaterEdits(db, id: id) != nil
+    }
+
+    private static func unconfirmedLaterEdits(_ db: Database, id: String) throws -> LaterEdits? {
+        guard let value = try String.fetchOne(db, sql: "SELECT value FROM syncState WHERE key = ?",
+                                              arguments: ["later-unconfirmed:\(id)"]) else { return nil }
+        if value == "1" {
+            let item = try LaterItem.fetchOne(db, id: id)
+            if let at = item?.archivedAt { return LaterEdits(action: .archive, at: at) }
+            if let at = item?.readAt { return LaterEdits(action: .read, at: at) }
+            return LaterEdits()
+        }
+        return try JSONCoding.decoder.decode(LaterEdits.self, from: Data(value.utf8))
     }
 
     static func clearLaterCreation(_ db: Database, id: String) throws {
@@ -164,6 +176,9 @@ extension AppDatabase {
     }
 
     private static func enqueueLaterCapture(_ db: Database, item: LaterItem, edits: LaterEdits, now: Date) throws {
+        let intent = String(decoding: try JSONCoding.encoder.encode(edits), as: UTF8.self)
+        try db.execute(sql: "INSERT OR REPLACE INTO syncState (key, value) VALUES (?, ?)",
+                       arguments: ["later-unconfirmed:\(item.id)", intent])
         let state = edits.action.map { LaterEdits(action: $0, at: edits.at) }
         let capture = LaterCapture(url: item.url, title: item.title, kind: item.kind,
             source: item.source, savedAt: item.savedAt, state: state, labels: edits.labels, isFavorite: edits.isFavorite)

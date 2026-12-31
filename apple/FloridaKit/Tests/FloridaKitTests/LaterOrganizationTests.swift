@@ -180,4 +180,47 @@ import Testing
         #expect(throws: AppDatabase.LaterWriteError.self) { try db.setLaterFavorite(id: story.id, isFavorite: true) }
         #expect(try db.pendingWrites().first?.op == .delete)
     }
+
+    @Test(arguments: [["Philosophy"], [], nil] as [[String]?])
+    func retryingAnUnconfirmedSaveRetainsOnlyExplicitIntent(labels: [String]?) async throws {
+        let db = try AppDatabase.inMemory()
+        let item = try db.saveLater(url: story.url, kind: .article, now: now)
+        try db.setLaterState(id: item.id, action: .archive, now: now)
+        if let labels { try db.setLaterLabels(id: item.id, labels: labels) }
+        let client = SyncClient(database: db, config: config, transport: FakeTransport([.error(404, "Later item not found")]))
+        try await client.discard(#require(try db.pendingWrites().first))
+        #expect(try db.pendingWrites().isEmpty)
+        try db.setLaterFavorite(id: item.id, isFavorite: true)
+        let retry = try #require(try db.pendingWrites().first)
+        let put = try fields(retry)
+        #expect(retry.op == .put)
+        #expect(put["labels"] as? [String] == labels)
+        #expect(put["isFavorite"] as? Bool == true)
+        #expect(put["state"] as? [String: String] == ["action": "archive", "at": JSONCoding.formatInstant(now)])
+    }
+
+    @Test func discardingAnUnsupportedPatchRevertsOnlyTheEditedField() async throws {
+        let db = try AppDatabase.inMemory()
+        try db.apply(SyncResponse(cursor: "first", laterItems: [story]))
+        try db.setLaterFavorite(id: story.id, isFavorite: true)
+        let transport = FakeTransport([.ok(try legacy(story))])
+        let client = SyncClient(database: db, config: config, transport: transport)
+        try await client.discard(#require(try db.pendingWrites().first))
+        #expect(try db.pendingWrites().isEmpty)
+        #expect(try db.laterItems() == [story])
+    }
+
+    @Test func legacyUnconfirmedMarkerKeepsReadTimestampWithoutInferringLabels() throws {
+        let db = try AppDatabase.inMemory()
+        let item = try db.saveLater(url: story.url, kind: .article, now: now)
+        try db.setLaterState(id: item.id, action: .read, now: now)
+        try db.removePendingWrite(seq: #require(try db.pendingWrites().first?.seq))
+        try db.writer.write { db in
+            try db.execute(sql: "UPDATE syncState SET value = '1' WHERE key = ?", arguments: ["later-unconfirmed:\(item.id)"])
+        }
+        try db.setLaterFavorite(id: item.id, isFavorite: true)
+        let put = try fields(#require(try db.pendingWrites().first))
+        #expect(put["state"] as? [String: String] == ["action": "read", "at": JSONCoding.formatInstant(now)])
+        #expect(put["labels"] == nil)
+    }
 }
