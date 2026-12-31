@@ -489,6 +489,13 @@ public final class AppDatabase: Sendable {
                 """)
             try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
         }
+        migrator.registerMigration("v18-later-organization") { db in
+            try db.alter(table: "laterItem") { t in
+                t.add(column: "labels", .text).notNull().defaults(to: "[]")
+                t.add(column: "isFavorite", .boolean).notNull().defaults(to: false)
+            }
+            try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
+        }
         return migrator
     }
 }

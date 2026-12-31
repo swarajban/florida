@@ -1,15 +1,36 @@
 import Foundation
 
 public struct LaterPresentation {
+    private let library: [LaterItem]
     public let queue: [LaterItem]
     public let read: [LaterItem]
     public let archived: [LaterItem]
 
     public init(items: [LaterItem]) {
-        let groups = Dictionary(grouping: items.filter { $0.deletedAt == nil }, by: \.status)
+        library = items.filter { $0.deletedAt == nil }
+        let groups = Dictionary(grouping: library, by: \.status)
         queue = groups[.queue, default: []]
         read = groups[.read, default: []]
         archived = groups[.archived, default: []]
+    }
+
+    public var labels: [String] {
+        var seen: Set<String> = []
+        return library.lazy.flatMap(\.labels)
+            .filter { seen.insert($0.lowercased()).inserted }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    public func items(in status: LaterItem.Status, label: String?, favoritesOnly: Bool, query: String = "") -> [LaterItem] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard label != nil || favoritesOnly || !search.isEmpty else { return items(in: status) }
+        let key = label?.lowercased()
+        return library.filter { item in
+            if favoritesOnly && !item.isFavorite { return false }
+            if let key, !item.labels.contains(where: { $0.lowercased() == key }) { return false }
+            return search.isEmpty || item.title.localizedCaseInsensitiveContains(search)
+                || item.labels.contains { $0.localizedCaseInsensitiveContains(search) }
+        }
     }
 
     public func items(in status: LaterItem.Status) -> [LaterItem] {
