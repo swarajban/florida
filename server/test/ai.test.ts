@@ -136,16 +136,17 @@ describe('buildPrompt', () => {
 })
 
 describe('config', () => {
-  it('defaults the model to Claude Sonnet 5.5', () => {
-    const config = loadConfig({
+  it('defaults to Claude Sonnet 5.6 unless a model is configured', () => {
+    const env = {
       DATABASE_URL: 'postgres://x',
       API_TOKEN: 'test-token-0123456789abcdef',
       TOKEN_ENCRYPTION_KEY: '00'.repeat(32),
       GOOGLE_CLIENT_ID: 'id',
       GOOGLE_CLIENT_SECRET: 'secret',
       PUBLIC_URL: 'https://florida.test',
-    })
-    expect(config.ANTHROPIC_MODEL).toBe('claude-sonnet-5-5')
+    }
+    expect(loadConfig(env).ANTHROPIC_MODEL).toBe('claude-sonnet-5-6')
+    expect(loadConfig({ ...env, ANTHROPIC_MODEL: 'claude-test-1' }).ANTHROPIC_MODEL).toBe('claude-test-1')
   })
 })
 
