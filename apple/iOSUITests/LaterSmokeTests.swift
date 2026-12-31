@@ -2,6 +2,39 @@ import XCTest
 
 final class LaterSmokeTests: XCTestCase {
     @MainActor
+    func testReaderOrganizesLater() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiLaterFixture", "YES", "-uiReaderFixture", "YES",
+            "-uiLaterOrganization", "YES", "-uiTab", "tasks", "-uiSheet", "later", "-uiAppearance", "light"]
+        app.launch()
+        addTeardownBlock { @MainActor in
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Later favorites"
+            shot.lifetime = .keepAlways
+            self.add(shot)
+        }
+        let story = element("later-item-test-story", in: app)
+        assertVisible(story, in: app)
+        story.tap()
+        let edit = app.buttons["Edit labels"]
+        assertVisible(edit, in: app)
+        element("later-star-test-story", in: app).tap()
+        edit.tap()
+        let ai = app.buttons["AI"]
+        assertVisible(ai, in: app)
+        ai.tap()
+        app.buttons["later-save-labels"].tap()
+        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        app.buttons["Close reader"].tap()
+        let favorites = element("later-favorites", in: app)
+        assertVisible(favorites, in: app)
+        favorites.tap()
+        assertVisible(element("later-item-test-archive", in: app), in: app)
+        XCTAssertTrue(element("later-labels-test-story", in: app).label.contains("AI"))
+    }
+
+    @MainActor
     func testReaderTurnsPagesAndKeepsPlaceAfterChangingType() {
         continueAfterFailure = false
         let app = XCUIApplication()

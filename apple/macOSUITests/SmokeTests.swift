@@ -5,6 +5,31 @@ import XCTest
 /// Kept screenshots are exported from the result bundle by CI for light/dark visual review.
 final class SmokeTests: XCTestCase {
     @MainActor
+    func testLaterFavoritesAcrossHistory() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiAppearance", "light", "-uiLaterFixture", "YES",
+                               "-uiLaterOrganization", "YES"]
+        addTeardownBlock {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Later history"
+            shot.lifetime = .keepAlways
+            self.add(shot)
+            app.terminate()
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["calendar-range-title"].waitForExistence(timeout: 10))
+        app.typeKey("g", modifierFlags: [])
+        app.typeKey("l", modifierFlags: [])
+        let star = app.buttons["later-star-test-story"]
+        XCTAssertTrue(star.waitForExistence(timeout: 5))
+        star.click()
+        app.buttons["later-favorites"].click()
+        XCTAssertTrue(app.buttons["later-item-test-archive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["later-item-test-story"].exists && app.buttons["later-item-test-read"].exists)
+    }
+
+    @MainActor
     func testDeclinedInviteLeavesPrimaryTaskWidth() {
         let app = XCUIApplication()
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 8, minute: 30))!
