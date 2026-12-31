@@ -17,7 +17,26 @@ export const laterCapture = z.object({
   estMinutes: z.number().int().min(1).max(1440).optional(),
 })
 const laterAction = z.object({ action: z.enum(['read', 'later', 'archive']), at: isoInstant.optional() })
+const label = z.string().transform((value) => value.replace(/\p{White_Space}+/gu, ' ').trim())
+  .refine((name) => name.length > 0 && name.length <= 64 && !/[\p{Cc}\p{Cs}]/u.test(name), 'expected a label of 1–64 characters')
+export const laterLabels = z.array(label).transform((names) => {
+  const unique = new Map<string, string>()
+  for (const name of names) {
+    const key = name.toLowerCase().normalize('NFC')
+    if (!unique.has(key)) unique.set(key, name)
+  }
+  return [...unique.values()]
+}).refine((names) => names.length <= 20, 'expected at most 20 distinct labels')
+const organization = z.object({
+  labels: laterLabels.optional(),
+  isFavorite: z.boolean().optional(),
+})
+const laterPatch = laterAction.partial().extend(organization.shape).refine(
+  ({ action, at, labels, isFavorite }) => action !== undefined || (at === undefined && (labels !== undefined || isFavorite !== undefined)),
+  'expected an action, labels or isFavorite; at requires an action',
+)
 const laterPut = laterCapture.extend({
+  ...organization.shape,
   source: z.enum(['share', 'mcp', 'manual']).default('manual'),
   savedAt: isoInstant.optional(),
   state: laterAction.optional(),
@@ -30,7 +49,9 @@ export const laterPage = z.object({
 })
 
 export const unreadLater = and(isNull(laterItems.archivedAt), isNull(laterItems.readAt), isNull(laterItems.deletedAt))!
-const { readerContent, readerAttempts, estMinutesExplicit, ...laterItemFields } = getTableColumns(laterItems)
+const {
+  readerContent, readerAttempts, estMinutesExplicit, labelsAssigned, labelAttempts, labelRetryAt, ...laterItemFields
+} = getTableColumns(laterItems)
 export { laterItemFields }
 export const defaultLaterMinutes = (kind: LaterItem['kind']): number => kind === 'video' ? 10 : 5
 export const needsLaterEnrichment = (item: LaterItem): boolean =>
@@ -44,33 +65,39 @@ export function listLater(db: Db, { status, limit, offset }: z.infer<typeof late
     .orderBy(laterItems.savedAt, laterItems.id).limit(limit).offset(offset)
 }
 
-function stateValues({ action, at }: z.infer<typeof laterAction>) {
+function editValues({ action, at, labels, isFavorite }: z.infer<typeof laterPatch>) {
   const when = at === undefined ? writeTimestamp : new Date(at)
-  return { readAt: action === 'read' ? when : null, archivedAt: action === 'archive' ? when : null }
+  return {
+    ...(action === undefined ? {} : { readAt: action === 'read' ? when : null, archivedAt: action === 'archive' ? when : null }),
+    ...(labels === undefined ? {} : { labels, labelsAssigned: true, labelRetryAt: null }),
+    ...(isFavorite === undefined ? {} : { isFavorite }),
+  }
+}
+
+function laterWriteError(error: unknown): never {
+  if (error instanceof DrizzleQueryError) throw new Error('Could not save Later item')
+  throw error
 }
 
 export async function saveLater(db: Db, id: string, body: z.infer<typeof laterPut>): Promise<LaterItem> {
   const url = new URL(body.url)
   url.hash = ''
   const kind = body.kind ?? (/(^|\.)(youtube\.com|youtu\.be|vimeo\.com)\.?$/.test(url.hostname) ? 'video' : 'article')
-  const state = body.state === undefined ? undefined : stateValues(body.state)
+  const edits = editValues({ ...body.state, labels: body.labels, isFavorite: body.isFavorite })
   const insert = db.insert(laterItems).values({
     id, url: body.url, canonicalUrl: url.href, title: body.title || url.hostname, site: url.hostname, kind,
     estMinutes: body.estMinutes ?? null, estMinutesExplicit: body.estMinutes !== undefined, source: body.source,
     savedAt: body.savedAt === undefined ? writeTimestamp : new Date(body.savedAt),
     updatedAt: writeTimestamp,
-    ...state,
+    ...edits,
   })
-  const [written] = await (state === undefined
+  const [written] = await (Object.keys(edits).length === 0
     ? insert.onConflictDoNothing({ target: laterItems.id })
     : insert.onConflictDoUpdate({
       target: laterItems.id,
-      set: { ...state, updatedAt: writeTimestamp },
+      set: { ...edits, updatedAt: writeTimestamp },
       setWhere: and(isNull(laterItems.deletedAt), eq(laterItems.url, body.url))!,
-    })).returning(laterItemFields).catch((error: unknown) => {
-      if (error instanceof DrizzleQueryError) throw new Error('Could not save Later item')
-      throw error
-    })
+    })).returning(laterItemFields).catch(laterWriteError)
   if (written !== undefined) return written
   const item = await getLater(db, id)
   if (item.deletedAt !== null) throw notFound('Later item')
@@ -84,14 +111,14 @@ export async function getLater(db: Db, id: string): Promise<LaterItem> {
   return item
 }
 
-export async function setLaterState(db: Db, id: string, action: z.infer<typeof laterAction>): Promise<LaterItem> {
-  const [item] = await db.update(laterItems).set({ ...stateValues(action), updatedAt: writeTimestamp })
-    .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning(laterItemFields)
+export async function setLaterState(db: Db, id: string, patch: z.infer<typeof laterPatch>): Promise<LaterItem> {
+  const [item] = await db.update(laterItems).set({ ...editValues(patch), updatedAt: writeTimestamp })
+    .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning(laterItemFields).catch(laterWriteError)
   if (item === undefined) throw notFound('Later item')
   return item
 }
 
-export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean) => void): void {
+export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean, affectsQueue?: boolean) => void): void {
   const path = '/api/later'
   app.get(path, async (c) => c.json({ items: await listLater(db, laterPage.extend({
     limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -111,8 +138,9 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
     return c.json(item)
   })
   app.patch(`${path}/:id`, async (c) => {
-    const item = await setLaterState(db, c.req.param('id'), laterAction.parse(await c.req.json()))
-    publish(needsLaterEnrichment(item))
+    const patch = laterPatch.parse(await c.req.json())
+    const item = await setLaterState(db, c.req.param('id'), patch)
+    publish(needsLaterEnrichment(item), patch.action !== undefined)
     return c.json(item)
   })
   app.delete(`${path}/:id`, async (c) => {

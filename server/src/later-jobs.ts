@@ -68,7 +68,9 @@ export async function enrichPendingLater(
   }
 }
 
-export function createLaterRefresh(db: Db, onEnriched: () => void, fetchMetadata: Enrich = fetchLaterMetadata) {
+export function createLaterRefresh(
+  db: Db, onEnriched: () => void, fetchMetadata: Enrich = fetchLaterMetadata, refreshLabels?: () => void,
+) {
   let active: Promise<void> | undefined
   let requested = false
   let hourlyRequested = false
@@ -91,6 +93,7 @@ export function createLaterRefresh(db: Db, onEnriched: () => void, fetchMetadata
         } while (requested || hourlyRequested)
         retry = false
         if (notify && changed) onEnriched()
+        refreshLabels?.()
       } catch (error) {
         retry = true
         throw error

@@ -265,9 +265,9 @@ ${verification === undefined ? '' : html`<meta name="google-site-verification" c
   app.use('/mcp', requireToken)
 
   // Model Context Protocol endpoint for agents; the same token, the same store, the same scheduler.
-  const laterChanged = (needsEnrichment: boolean) => {
+  const laterChanged = (needsEnrichment: boolean, affectsQueue = true) => {
     changes.publish()
-    deps.laterChanged?.(needsEnrichment)
+    if (affectsQueue) deps.laterChanged?.(needsEnrichment)
   }
   mountMcp(app, {
     db, reschedule, sync, publish: () => changes.publish(), laterChanged, horizonDays: config.HORIZON_DAYS,
