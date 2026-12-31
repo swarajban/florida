@@ -31,7 +31,10 @@ extension AppModel {
                 let start = calendar.startOfDay(for: now).addingTimeInterval(18 * 3600)
                 let block = CatchUpBlock(id: "test-catch-up", startAt: start, endAt: start.addingTimeInterval(10 * 60),
                     items: [.init(id: item.id, title: item.title, site: item.site, url: url, estMinutes: 8)])
-                try database.apply(SyncResponse(cursor: now.ISO8601Format(), laterItems: [item], catchUpBlocks: [block]))
+                let items = UserDefaults.standard.bool(forKey: "uiLaterOrganization")
+                    ? LaterOrganizationFixture.items(now: now) : [item]
+                item = items[0]
+                try database.apply(SyncResponse(cursor: now.ISO8601Format(), laterItems: items, catchUpBlocks: [block]))
                 if readerFixture {
                     UserDefaults.standard.removeObject(forKey: "later-reader.position.test-story")
                     UserDefaults.standard.removeObject(forKey: "later-reader.font")

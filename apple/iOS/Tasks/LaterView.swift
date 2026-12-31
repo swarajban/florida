@@ -4,7 +4,8 @@ import SwiftUI
 
 struct LaterView: View {
     @Environment(AppModel.self) private var model
-    @State private var status: LaterItem.Status = .queue
+    @State private var scope = LaterScope()
+    @State private var editing: LaterItem?
     @State private var visit = LaterVisit()
     @State private var browser: BrowserLink?
     @State private var reading: Reading?
@@ -14,18 +15,13 @@ struct LaterView: View {
 
     private var items: [LaterItem] {
         if let block { return model.later.items(in: block) }
-        return model.later.items(in: status)
+        return scope.items(in: model.later)
     }
 
     var body: some View {
         List {
             if block == nil {
-                Picker("Later status", selection: $status) {
-                    ForEach(LaterItem.Status.allCases, id: \.self) {
-                        Text($0.laterDisplayTitle).tag($0)
-                    }
-                }
-                .pickerStyle(.segmented)
+                LaterFilters(scope: $scope, labels: model.later.labels)
             }
             Section {
                 if items.isEmpty {
@@ -34,7 +30,7 @@ struct LaterView: View {
                 }
                 ForEach(items) { item in
                     if block == nil {
-                        row(item)
+                        organizedRow(item)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 if item.status != .read {
                                     Button { update(item, .read) } label: { Label("Mark read", systemImage: "checkmark") }
@@ -67,11 +63,13 @@ struct LaterView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
         .scrollContentBackground(.hidden)
         .background(FloridaStyle.paper)
         .navigationTitle(block == nil ? "Later" : "Catch up")
         .navigationBarTitleDisplayMode(.inline)
         .toastOverlay()
+        .sheet(item: $editing) { LaterLabelEditor(item: $0) }
         .fullScreenCover(item: $browser, onDismiss: {
             finishedItem = visit.finish(in: model.later)
         }) { link in
@@ -79,7 +77,7 @@ struct LaterView: View {
                 .ignoresSafeArea()
         }
         .fullScreenCover(item: $reading, onDismiss: { ReaderOrientation.setReading(false) }) { reading in
-            LaterReaderView(article: reading.article, original: reading.item.openURL,
+            LaterReaderView(article: reading.article, item: reading.item,
                             markRead: reading.item.status == .read ? nil : { update(reading.item, .read) })
                 .onAppear { ReaderOrientation.setReading(true) }
                 .onDisappear { ReaderOrientation.setReading(false) }
@@ -102,6 +100,29 @@ struct LaterView: View {
         }
     }
 
+    private func organizedRow(_ item: LaterItem) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                row(item)
+                LaterStar(item: item) {
+                    model.write { try $0.setLaterFavorite(id: item.id, isFavorite: !item.isFavorite) }
+                }
+            }
+            Button {
+                editing = item
+            } label: {
+                Label(item.labels.isEmpty ? "Add labels" : item.labels.joined(separator: "  ·  "), systemImage: "tag")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHint("Edit labels for \(item.title)")
+            .accessibilityIdentifier("later-labels-\(item.id)")
+        }
+    }
+
     private func row(_ item: LaterItem) -> some View {
         let symbol = switch item.kind {
         case .article: "doc.text"
@@ -120,7 +141,7 @@ struct LaterView: View {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).foregroundStyle(.primary)
-                    Text("\(item.site) · \(item.laterEstimateLabel)")
+                    Text("\(item.site) · \(item.laterEstimateLabel)\(scope.filtered ? " · \(item.status.laterDisplayTitle)" : "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -24,6 +24,9 @@ extension AppModel {
 
     #if DEBUG
     static func laterFixture(now: Date, calendar: Calendar) -> SyncResponse {
+        if UserDefaults.standard.bool(forKey: "uiLaterOrganization") {
+            return SyncResponse(cursor: now.ISO8601Format(), laterItems: LaterOrganizationFixture.items(now: now))
+        }
         let url = "https://example.com/blog/a-story"
         let item = LaterItem(id: "test-story", url: url, canonicalUrl: url, title: "A story for Later",
             site: "example.com", kind: .article, estMinutes: 8, savedAt: now, source: .share, updatedAt: now)

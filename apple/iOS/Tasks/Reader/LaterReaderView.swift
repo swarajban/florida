@@ -3,12 +3,14 @@ import SwiftUI
 
 struct LaterReaderView: View {
     let article: LaterArticle
-    let original: URL?
+    let item: LaterItem
     let markRead: (() -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(AppModel.self) private var model
+    @State private var editing: LaterItem?
     @AppStorage("later-reader.font") private var font = ReaderFont.literata
     @AppStorage("later-reader.size") private var size = 22
     @AppStorage("later-reader.spacing") private var spacing = 1
@@ -22,9 +24,9 @@ struct LaterReaderView: View {
     private enum Presentation { case reading, settings, closing }
     @State private var presentation: Presentation = .reading
 
-    init(article: LaterArticle, original: URL?, markRead: (() -> Void)?) {
+    init(article: LaterArticle, item: LaterItem, markRead: (() -> Void)?) {
         self.article = article
-        self.original = original
+        self.item = item
         self.markRead = markRead
         _position = State(initialValue: UserDefaults.standard.integer(forKey: Self.positionKey(article)))
     }
@@ -66,6 +68,7 @@ struct LaterReaderView: View {
         .background(Color(uiColor: theme.paper).ignoresSafeArea())
         .statusBarHidden()
         .sheet(isPresented: $showType, onDismiss: { presentation = .reading }) { typePanel }
+        .sheet(item: $editing) { LaterLabelEditor(item: $0) }
     }
 
     private func turnPage(_ direction: Int) -> Bool {
@@ -77,7 +80,10 @@ struct LaterReaderView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
+        let current = LaterItem.Status.allCases.lazy.compactMap { status in
+            self.model.later.items(in: status).first { $0.id == self.item.id }
+        }.first ?? item
+        return HStack(spacing: 6) {
             Button {
                 presentation = .closing
                 dismiss()
@@ -88,10 +94,14 @@ struct LaterReaderView: View {
             .accessibilityValue(presentation == .closing ? "Closing" : "")
             .disabled(presentation == .settings)
             Spacer()
-            Text("LATER")
-                .font(.caption2.weight(.semibold)).tracking(3)
-                .accessibilityHidden(true)
-            Spacer()
+            LaterStar(item: current) {
+                model.write { try $0.setLaterFavorite(id: current.id, isFavorite: !current.isFavorite) }
+            }
+            Button { editing = current } label: {
+                Image(systemName: "tag").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Edit labels")
+            .accessibilityValue(current.labels.joined(separator: ", "))
             Button {
                 presentation = .settings
                 showType = true
@@ -101,7 +111,7 @@ struct LaterReaderView: View {
             }
             .accessibilityLabel("Reading settings")
             .accessibilityValue(font.rawValue)
-            if let original {
+            if let original = item.openURL {
                 Link(destination: original) {
                     Image(systemName: "arrow.up.right").frame(width: 44, height: 44).contentShape(Rectangle())
                 }

@@ -65,6 +65,7 @@ targets:
     platform: iOS
     sources:
       - iOS
+      - Design/LaterOrganization.swift
       - path: Share
         excludes: [Info.plist, FloridaShare.entitlements]
       - Design/FloridaStyle.swift
@@ -198,6 +199,7 @@ targets:
     platform: macOS
     sources:
       - macOS
+      - Design/LaterOrganization.swift
       - Design/FloridaStyle.swift
       - Design/DeclinedInviteStyle.swift
       - Design/TaskRecurrenceSection.swift
