@@ -32,12 +32,33 @@ public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
     public var updatedAt: Date
     public var deletedAt: Date?
     public var contentVersion: String?
+    private var receivedLabels: [String]?
+    private var receivedFavorite: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, url, canonicalUrl, title, site, kind, estMinutes, enrichedAt, savedAt
+        case readAt, archivedAt, source, updatedAt, deletedAt, contentVersion
+        case receivedLabels = "labels", receivedFavorite = "isFavorite"
+    }
+
+    public var labels: [String] {
+        get { receivedLabels ?? [] }
+        set { receivedLabels = newValue }
+    }
+
+    public var isFavorite: Bool {
+        get { receivedFavorite ?? false }
+        set { receivedFavorite = newValue }
+    }
+
+    public var includesLabels: Bool { receivedLabels != nil }
+    public var includesFavorite: Bool { receivedFavorite != nil }
 
     public init(
         id: String, url: String, canonicalUrl: String, title: String, site: String, kind: Kind,
         estMinutes: Int? = nil, savedAt: Date, readAt: Date? = nil, archivedAt: Date? = nil,
         source: Source, updatedAt: Date, deletedAt: Date? = nil, enrichedAt: Date? = nil,
-        contentVersion: String? = nil
+        contentVersion: String? = nil, labels: [String] = [], isFavorite: Bool = false
     ) {
         self.id = id
         self.url = url
@@ -54,6 +75,8 @@ public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
         self.contentVersion = contentVersion
+        receivedLabels = labels
+        receivedFavorite = isFavorite
     }
 
     public var status: Status {

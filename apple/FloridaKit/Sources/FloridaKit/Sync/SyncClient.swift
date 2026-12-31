@@ -207,8 +207,15 @@ public actor SyncClient {
                     diagnostics.record("write", "already-deleted", write.diagnosticFields)
                     pushed += 1
                 case 400..<500:
+                    let copy = try await fetchServerCopy(of: write)
+                    if response.statusCode == 400, case .live(let row) = copy, let item = row as? LaterItem {
+                        let edits = try write.laterEdits()
+                        if (!item.includesLabels && edits.labels != nil) || (!item.includesFavorite && edits.isFavorite != nil) {
+                            continue
+                        }
+                    }
                     diagnostics.record("write", "rejected", write.diagnosticFields.merging(["status": .value(String(response.statusCode))]) { _, new in new })
-                    try database.resolveDroppedWrite(write, serverCopy: try await fetchServerCopy(of: write))
+                    try database.resolveDroppedWrite(write, serverCopy: copy)
                     lastRejectedWrites.append(RejectedWrite(write: write, status: response.statusCode, message: api.errorMessage(data)))
                 default:
                     throw SyncError.http(status: response.statusCode, body: api.errorMessage(data))
@@ -412,7 +419,7 @@ public actor SyncClient {
             try database.completePendingWrite(write, record: nil as CalendarInfo?, scheduling: response.scheduling, computedAt: now)
         case (.laterItem, .put), (.laterItem, .patch):
             let item = try api.decode(LaterItem.self, from: data)
-            try database.completePendingWrite(write, record: item)
+            try database.completeLaterWrite(write, accepted: item)
         case (.laterItem, .delete):
             try database.completePendingWrite(write, record: nil as LaterItem?)
         case (_, .delete):

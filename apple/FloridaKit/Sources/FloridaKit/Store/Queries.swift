@@ -895,13 +895,8 @@ extension AppDatabase {
                     try task.save(db)
                 }
             }
-            for item in response.laterItems where !pending.contains(.init(entity: .laterItem, id: item.id)) {
-                try Self.clearLaterCreation(db, id: item.id)
-                if item.deletedAt != nil {
-                    try LaterItem.deleteOne(db, id: item.id)
-                } else {
-                    try item.save(db)
-                }
+            for item in response.laterItems {
+                try Self.applyLaterItem(db, item: item, pending: pending.contains(.init(entity: .laterItem, id: item.id)))
             }
             let editingSeriesMembers = try Self.eventsDeferredBySeriesEdits(db, incoming: response.events)
             for event in response.events where !pending.contains(.init(entity: .event, id: event.id)) && !editingSeriesMembers.contains(event.id) {
@@ -1159,7 +1154,11 @@ extension AppDatabase {
             }
             switch serverCopy {
             case .live(let row):
-                if write.entity == .laterItem { try Self.clearLaterCreation(db, id: write.entityId) }
+                if let item = row as? LaterItem {
+                    try Self.clearLaterCreation(db, id: write.entityId)
+                    try Self.saveLaterCopy(db, item: item, local: LaterItem.fetchOne(db, id: item.id))
+                    break
+                }
                 if write.entity == .task || write.entity == .project {
                     try Self.forgetCategoryReassignment(db, entity: write.entity, id: write.entityId)
                 }

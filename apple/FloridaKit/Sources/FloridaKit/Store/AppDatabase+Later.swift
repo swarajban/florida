@@ -51,24 +51,41 @@ extension AppDatabase {
                 kind: kind, savedAt: now, source: source, updatedAt: now)
             try item.insert(db)
             try db.execute(sql: "INSERT INTO syncState (key, value) VALUES (?, '1')", arguments: ["later-unconfirmed:\(id)"])
-            try Self.enqueueLaterCapture(db, item: item, state: nil, now: now)
+            try Self.enqueueLaterCapture(db, item: item, edits: LaterEdits(), now: now)
             return item
         }
     }
 
     public func setLaterState(id: String, action: LaterItem.Action, now: Date = Date()) throws {
+        try editLater(id: id, edits: LaterEdits(action: action, at: now), now: now)
+    }
+
+    public func setLaterLabels(id: String, labels: [String], now: Date = Date()) throws {
+        try editLater(id: id, edits: LaterEdits(labels: LaterLabels.normalized(labels)), now: now)
+    }
+
+    public func setLaterFavorite(id: String, isFavorite: Bool, now: Date = Date()) throws {
+        try editLater(id: id, edits: LaterEdits(isFavorite: isFavorite), now: now)
+    }
+
+    private func editLater(id: String, edits: LaterEdits, now: Date) throws {
         try writer.write { db in
             guard var item = try LaterItem.fetchOne(db, id: id), item.deletedAt == nil
             else { throw LaterWriteError.itemNoLongerExists }
-            item.apply(action, at: now)
+            var combined = try Self.pendingLaterWrite(db, id: id)?.laterEdits() ?? LaterEdits()
+            combined.merge(edits)
+            combined.apply(to: &item)
             try item.update(db)
-            let state = LaterState(action: action, at: now)
             if try Self.laterCreationUnconfirmed(db, id: id) {
-                try Self.enqueueLaterCapture(db, item: item, state: state, now: now)
+                try Self.enqueueLaterCapture(db, item: item, edits: combined, now: now)
             } else {
-                try Self.enqueue(db, entity: .laterItem, id: id, op: .patch, body: JSONCoding.encoder.encode(state), now: now)
+                try Self.enqueue(db, entity: .laterItem, id: id, op: .patch, body: JSONCoding.encoder.encode(combined), now: now)
             }
         }
+    }
+
+    private static func pendingLaterWrite(_ db: Database, id: String) throws -> PendingWrite? {
+        try PendingWrite.filter(Column("entity") == "laterItem" && Column("entityId") == id).fetchOne(db)
     }
 
     static func laterCreationUnconfirmed(_ db: Database, id: String) throws -> Bool {
@@ -89,9 +106,50 @@ extension AppDatabase {
         }
     }
 
-    private struct LaterState: Encodable {
-        let action: LaterItem.Action
-        let at: Date
+    static func applyLaterItem(_ db: Database, item: LaterItem, pending: Bool) throws {
+        let write = pending ? try pendingLaterWrite(db, id: item.id) : nil
+        guard write == nil || (write?.op == .patch && item.deletedAt == nil) else { return }
+        let local = try LaterItem.fetchOne(db, id: item.id)
+        if let local, local.updatedAt > item.updatedAt, try !laterCreationUnconfirmed(db, id: item.id) { return }
+        try clearLaterCreation(db, id: item.id)
+        if item.deletedAt != nil {
+            try LaterItem.deleteOne(db, id: item.id)
+        } else {
+            try saveLaterCopy(db, item: item, local: local, edits: write?.laterEdits())
+        }
+    }
+
+    static func saveLaterCopy(_ db: Database, item: LaterItem, local: LaterItem?, edits: LaterEdits? = nil) throws {
+        var copy = item
+        if !item.includesLabels { copy.labels = local?.labels ?? [] }
+        if !item.includesFavorite { copy.isFavorite = local?.isFavorite ?? false }
+        edits?.apply(to: &copy)
+        try copy.save(db)
+    }
+
+    func completeLaterWrite(_ write: PendingWrite, accepted: LaterItem) throws {
+        try writer.write { db in
+            let id = write.entityId
+            try Self.clearLaterCreation(db, id: id)
+            guard var latest = try Self.pendingLaterWrite(db, id: id), latest.op != .delete else { return }
+            let sent = try write.laterEdits()
+            var remaining = try latest.laterEdits()
+            if sent.action == remaining.action && sent.at == remaining.at {
+                remaining.action = nil
+                remaining.at = nil
+            }
+            if accepted.includesLabels && sent.labels == remaining.labels { remaining.labels = nil }
+            if accepted.includesFavorite && sent.isFavorite == remaining.isFavorite { remaining.isFavorite = nil }
+            if remaining == LaterEdits() {
+                try latest.delete(db)
+            } else {
+                latest.op = .patch
+                latest.body = try JSONCoding.encoder.encode(remaining)
+                try latest.update(db)
+            }
+            let local = try LaterItem.fetchOne(db, id: id)
+            try Self.saveLaterCopy(db, item: accepted, local: local, edits: remaining)
+        }
     }
 
     private struct LaterCapture: Encodable {
@@ -100,12 +158,53 @@ extension AppDatabase {
         let kind: LaterItem.Kind
         let source: LaterItem.Source
         let savedAt: Date
-        let state: LaterState?
+        let state: LaterEdits?
+        let labels: [String]?
+        let isFavorite: Bool?
     }
 
-    private static func enqueueLaterCapture(_ db: Database, item: LaterItem, state: LaterState?, now: Date) throws {
+    private static func enqueueLaterCapture(_ db: Database, item: LaterItem, edits: LaterEdits, now: Date) throws {
+        let state = edits.action.map { LaterEdits(action: $0, at: edits.at) }
         let capture = LaterCapture(url: item.url, title: item.title, kind: item.kind,
-            source: item.source, savedAt: item.savedAt, state: state)
+            source: item.source, savedAt: item.savedAt, state: state, labels: edits.labels, isFavorite: edits.isFavorite)
         try enqueue(db, entity: .laterItem, id: item.id, op: .put, body: JSONCoding.encoder.encode(capture), now: now)
+    }
+}
+
+struct LaterEdits: Codable, Equatable {
+    var action: LaterItem.Action?
+    var at: Date?
+    var labels: [String]?
+    var isFavorite: Bool?
+
+    mutating func merge(_ newer: Self) {
+        if let action = newer.action {
+            self.action = action
+            at = newer.at
+        }
+        if let labels = newer.labels { self.labels = labels }
+        if let isFavorite = newer.isFavorite { self.isFavorite = isFavorite }
+    }
+
+    func apply(to item: inout LaterItem) {
+        if let action, let at {
+            let serverVersion = item.updatedAt
+            item.apply(action, at: at)
+            item.updatedAt = serverVersion
+        }
+        if let labels { item.labels = labels }
+        if let isFavorite { item.isFavorite = isFavorite }
+    }
+}
+
+extension PendingWrite {
+    func laterEdits() throws -> LaterEdits {
+        struct Capture: Decodable { let state: LaterEdits? }
+        guard let body else { return LaterEdits() }
+        var edits = try JSONCoding.decoder.decode(LaterEdits.self, from: body)
+        if op == .put, let state = try JSONCoding.decoder.decode(Capture.self, from: body).state {
+            edits.merge(state)
+        }
+        return edits
     }
 }

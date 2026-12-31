@@ -103,8 +103,8 @@ import Testing
         #expect(try database.pendingWrites().count == 1)
         #expect(try database.pendingWrites().first?.body == pendingBody)
         #expect(try queue.read { try String.fetchOne($0, sql: "SELECT value FROM syncState WHERE key = 'other'") } == "keep")
-        #expect(try queue.read { try AppDatabase.migrator.appliedMigrations($0).suffix(9) }
-            == ["v9-task-source", "v10-automatic-day-blocking", "v11-someday-date-decision", "v12-task-tags-waiting", "v13-calendar-last-sync", "v14-task-required-day", "v15-later-items", "v16-catch-up", "v17-later-content"])
+        #expect(try queue.read { try AppDatabase.migrator.appliedMigrations($0).suffix(10) }
+            == ["v9-task-source", "v10-automatic-day-blocking", "v11-someday-date-decision", "v12-task-tags-waiting", "v13-calendar-last-sync", "v14-task-required-day", "v15-later-items", "v16-catch-up", "v17-later-content", "v18-later-organization"])
     }
 
     @Test func hiddenCalendarsProtectLocalDatesWithoutLeakingOrdinaryCells() throws {
