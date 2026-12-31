@@ -88,8 +88,10 @@ openssl rand -hex 32   # API_TOKEN
 openssl rand -hex 32   # TOKEN_ENCRYPTION_KEY
 ```
 
-Optional: an Anthropic API key (`ANTHROPIC_API_KEY`) enables the `POST /api/ai/*` routes and the
-daily brief and weekly review; the model defaults to `claude-sonnet-5-5` (`ANTHROPIC_MODEL`).
+Optional: an Anthropic API key (`ANTHROPIC_API_KEY`) enables task parsing, category suggestions,
+placement explanations, daily briefs, weekly reviews and automatic Later labels.
+All use `claude-sonnet-5-6` unless
+`ANTHROPIC_MODEL` is set. Changing the model alone does not relabel saved articles.
 Without the key the rest of the server works unchanged, the AI routes answer 503 and no brief is
 written. Claude only writes text about a plan the scheduler already made; it never places a task.
 
