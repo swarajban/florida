@@ -15,6 +15,11 @@ export const laterItems = pgTable('later_items', {
   title: text('title').notNull(),
   site: text('site').notNull(),
   kind: text('kind', { enum: ['article', 'video', 'other'] }).notNull(),
+  labels: jsonb('labels').$type<string[]>().notNull().default([]),
+  labelsAssigned: boolean('labels_assigned').notNull().default(false),
+  labelAttempts: integer('label_attempts').notNull().default(0),
+  labelRetryAt: ts('label_retry_at'),
+  isFavorite: boolean('is_favorite').notNull().default(false),
   estMinutes: integer('est_minutes'),
   estMinutesExplicit: boolean('est_minutes_explicit').notNull().default(false),
   contentVersion: text('content_version'),
@@ -31,10 +36,13 @@ export const laterItems = pgTable('later_items', {
   index('later_items_updated_idx').on(table.updatedAt),
   index('later_items_reader_pending_idx').on(table.savedAt, table.id)
     .where(sql`${table.deletedAt} is null and ${table.readerContent} is null`),
+  index('later_items_labels_pending_idx').on(table.savedAt, table.id)
+    .where(sql`${table.deletedAt} is null and not ${table.labelsAssigned} and ${table.kind} = 'article'`),
 ])
 
 export type LaterItemRow = typeof laterItems.$inferSelect
-export type LaterItem = Omit<LaterItemRow, 'readerContent' | 'readerAttempts' | 'estMinutesExplicit'>
+export type LaterItem = Omit<LaterItemRow,
+  'readerContent' | 'readerAttempts' | 'estMinutesExplicit' | 'labelsAssigned' | 'labelAttempts' | 'labelRetryAt'>
 
 export const widgetQuotes = pgTable('widget_quotes', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

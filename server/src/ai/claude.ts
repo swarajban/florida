@@ -22,6 +22,7 @@ export interface JsonRequest {
   user: string
   schema: JsonSchema
   maxTokens?: number
+  onUsage?: (inputTokens: number, outputTokens: number) => void
 }
 
 export class ClaudeError extends Error {
@@ -41,6 +42,7 @@ const ANTHROPIC_VERSION = '2023-06-01'
 interface MessagesResponse {
   content?: { type: string; text?: string }[]
   stop_reason?: string
+  usage?: { input_tokens: number; output_tokens: number }
 }
 
 /** Sends one user turn and returns the JSON object Claude produced for `schema`. */
@@ -79,6 +81,9 @@ export async function requestJson(
     body = JSON.parse(text) as MessagesResponse
   } catch {
     throw new ClaudeError('Anthropic API returned non-JSON body')
+  }
+  if (body.usage && Number.isSafeInteger(body.usage.input_tokens) && Number.isSafeInteger(body.usage.output_tokens)) {
+    request.onUsage?.(body.usage.input_tokens, body.usage.output_tokens)
   }
   const block = body.content?.find((b) => b.type === 'text' && typeof b.text === 'string')
   if (block?.text === undefined) throw new ClaudeError(`no text block in response (stop_reason ${body.stop_reason ?? 'unknown'})`)

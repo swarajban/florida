@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import { ClaudeBriefWriter } from './ai/brief.js'
+import { ClaudeLaterLabeler } from './ai/label-later.js'
 import { ClaudeTaskParser } from './ai/parse-task.js'
 import { ClaudeCategorySuggester } from './ai/suggest-category.js'
 import { createApp } from './app.js'
@@ -11,6 +12,7 @@ import { GoogleSync } from './google/sync.js'
 import { refreshAllDayJudgments, repairLegacyJudgmentCursors } from './google/all-day-state.js'
 import { startJobs } from './jobs.js'
 import { archiveStaleLater, createLaterRefresh } from './later-jobs.js'
+import { createLaterLabeling } from './later-labeling.js'
 import { runScheduling } from './scheduling.js'
 import type { PlanTiming } from './scheduling.js'
 
@@ -54,7 +56,8 @@ const replanLater = async () => {
     laterPlanning = false
   }
 }
-const later = createLaterRefresh(db, () => { void replanLater() })
+const refreshLabels = claude === undefined ? undefined : createLaterLabeling(db, new ClaudeLaterLabeler(claude), () => changes.publish())
+const later = createLaterRefresh(db, () => { void replanLater() }, undefined, refreshLabels)
 const laterChanged = (needsEnrichment: boolean) => {
   void replanLater()
   if (needsEnrichment) void later.refresh(true).catch((error: Error) => console.error('[jobs]', error.message))
