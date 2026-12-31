@@ -15,7 +15,7 @@ struct LaterView: View {
 
     private var items: [LaterItem] {
         if let block { return model.later.items(in: block) }
-        return model.later.items(in: scope.status, label: scope.label, favoritesOnly: scope.favoritesOnly)
+        return scope.items(in: model.later)
     }
 
     var body: some View {
@@ -63,6 +63,7 @@ struct LaterView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollDismissesKeyboard(.immediately)
         .scrollContentBackground(.hidden)
         .background(FloridaStyle.paper)
         .navigationTitle(block == nil ? "Later" : "Catch up")

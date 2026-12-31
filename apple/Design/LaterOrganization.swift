@@ -32,12 +32,20 @@ struct LaterScope {
     var status: LaterItem.Status = .queue
     var label: String?
     var favoritesOnly = false
-    var filtered: Bool { label != nil || favoritesOnly }
+    var query = ""
+    var filtered: Bool {
+        label != nil || favoritesOnly || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func items(in later: LaterPresentation) -> [LaterItem] {
+        later.items(in: status, label: label, favoritesOnly: favoritesOnly, query: query)
+    }
 }
 
 struct LaterFilters: View {
     @Binding var scope: LaterScope
     let labels: [String]
+    @FocusState private var searching: Bool
     #if os(iOS)
     private let targetHeight: CGFloat = 44
     #else
@@ -46,11 +54,37 @@ struct LaterFilters: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search titles and labels", text: $scope.query)
+                    .textFieldStyle(.plain)
+                    .focused($searching)
+                    #if os(iOS)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("later-search")
+                if !scope.query.isEmpty {
+                    Button { scope.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(minWidth: targetHeight, minHeight: targetHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.leading, 10)
+            .frame(minHeight: targetHeight)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
             if scope.filtered {
                 HStack {
                     Text("Queue, read & archived").font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
-                    Button { scope = LaterScope() } label: {
+                    Button {
+                        searching = false
+                        scope = LaterScope()
+                    } label: {
                         Text("Clear").frame(minHeight: targetHeight)
                     }
                         .accessibilityIdentifier("later-clear")

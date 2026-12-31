@@ -27,6 +27,10 @@ final class SmokeTests: XCTestCase {
         app.buttons["later-favorites"].click()
         XCTAssertTrue(app.buttons["later-item-test-archive"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["later-item-test-story"].exists && app.buttons["later-item-test-read"].exists)
+        let search = app.textFields["later-search"]
+        search.click()
+        search.typeText("finance")
+        XCTAssertTrue(star.waitForNonExistence(timeout: 5) && app.buttons["later-item-test-archive"].exists)
     }
 
     @MainActor

@@ -11,7 +11,7 @@ struct LaterSheet: View {
     @State private var error: String?
 
     private var items: [LaterItem] {
-        model.later.items(in: scope.status, label: scope.label, favoritesOnly: scope.favoritesOnly)
+        scope.items(in: model.later)
     }
 
     var body: some View {
