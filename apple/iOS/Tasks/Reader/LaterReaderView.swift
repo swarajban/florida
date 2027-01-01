@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LaterReaderView: View {
     let article: LaterArticle
+    private let bookmark: ReaderBookmark
     let item: LaterItem
     let markRead: (() -> Void)?
 
@@ -28,10 +29,9 @@ struct LaterReaderView: View {
         self.article = article
         self.item = item
         self.markRead = markRead
-        _position = State(initialValue: UserDefaults.standard.integer(forKey: Self.positionKey(article)))
+        bookmark = ReaderBookmark(id: article.itemId)
+        _position = State(initialValue: bookmark.position ?? 0)
     }
-
-    private static func positionKey(_ article: LaterArticle) -> String { "later-reader.position.\(article.itemId)" }
 
     private var theme: ReaderTheme {
         ReaderTheme(rawValue: themeChoice) ?? (colorScheme == .dark ? .black : .sepia)
@@ -61,7 +61,9 @@ struct LaterReaderView: View {
             }
             .task(id: metrics) {
                 guard metrics.measure.width >= 80, metrics.measure.height >= 70 else { return }
-                layout = ReaderLayout(article: article, metrics: metrics)
+                let updated = ReaderLayout(article: article, metrics: metrics)
+                layout = updated
+                bookmark.save(position: position, pages: updated.positions, columns: metrics.columns)
             }
         }
         .foregroundStyle(Color(uiColor: theme.ink))
@@ -75,7 +77,7 @@ struct LaterReaderView: View {
         guard let layout, let next = layout.positions.turn(from: position, by: direction, columns: layout.metrics.columns)
         else { return false }
         position = next
-        UserDefaults.standard.set(next, forKey: Self.positionKey(article))
+        bookmark.save(position: next, pages: layout.positions, columns: layout.metrics.columns)
         return true
     }
 

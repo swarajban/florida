@@ -1,7 +1,7 @@
 import FloridaKit
 import SwiftUI
 
-/// The three tabs. Also the place where the app reacts to the scene phase (sync on becoming
+/// The primary tabs. Also the place where the app reacts to the scene phase (sync on becoming
 /// active) and to widget deep links: `florida://agenda` shows today, `florida://tasks` the tasks.
 /// The tab on screen is `model.selectedTab`, so the wordmark on any tab can show today's agenda.
 struct RootView: View {
@@ -18,6 +18,9 @@ struct RootView: View {
             TasksView()
                 .tabItem { Label("Tasks", systemImage: "checklist") }
                 .tag(AppTab.tasks)
+            NavigationStack { LaterView() }
+                .tabItem { Label("Later", systemImage: "books.vertical") }
+                .tag(AppTab.later)
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gear") }
                 .tag(AppTab.settings)
@@ -107,5 +110,5 @@ private struct SystemGreenSwitchStyle: ToggleStyle {
 }
 
 enum AppTab: String, Hashable {
-    case agenda, tasks, settings
+    case agenda, tasks, later, settings
 }

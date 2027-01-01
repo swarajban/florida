@@ -141,9 +141,7 @@ struct LaterView: View {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).foregroundStyle(.primary)
-                    Text("\(item.site) · \(item.laterEstimateLabel)\(scope.filtered ? " · \(item.status.laterDisplayTitle)" : "")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    LaterMetadata(item: item, filtered: scope.filtered)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } icon: {
@@ -160,6 +158,32 @@ struct LaterView: View {
 
     private func update(_ item: LaterItem, _ action: LaterItem.Action) {
         model.write { try $0.setLaterState(id: item.id, action: action) }
+    }
+}
+
+private struct LaterMetadata: View {
+    let item: LaterItem
+    let filtered: Bool
+    private let bookmark: ReaderBookmark
+    @AppStorage private var percent: Int?
+
+    init(item: LaterItem, filtered: Bool) {
+        self.item = item
+        self.filtered = filtered
+        bookmark = ReaderBookmark(id: item.id)
+        _percent = AppStorage(bookmark.percentKey)
+    }
+
+    var body: some View {
+        let status = item.readingStatus(position: bookmark.position, percent: percent, filtered: filtered)
+        Text("\(item.site) · \(item.laterEstimateLabel)\(status.isEmpty ? "" : " · \(status)")")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        if item.kind == .article, item.status != .read, let percent, percent > 0 {
+            ProgressView(value: Double(percent), total: 100)
+                .tint(.secondary)
+                .accessibilityHidden(true)
+        }
     }
 }
 

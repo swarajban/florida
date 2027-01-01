@@ -2,6 +2,39 @@ import XCTest
 
 final class LaterSmokeTests: XCTestCase {
     @MainActor
+    func testLaterTabShowsReaderProgress() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiLaterFixture", "YES", "-uiReaderFixture", "YES",
+            "-uiLaterProgress", "YES", "-uiTab", "agenda", "-uiAppearance", "light"]
+        app.launch()
+        addTeardownBlock { @MainActor in
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Later reading progress"
+            shot.lifetime = .keepAlways
+            self.add(shot)
+        }
+        app.tabBars.buttons["Later"].tap()
+        let story = element("later-item-test-story", in: app)
+        assertVisible(story, in: app)
+        XCTAssertTrue(story.label.contains("Unread"), story.label)
+        story.tap()
+        let footer = app.staticTexts["later-reader-progress"]
+        XCTAssertTrue(footer.waitForExistence(timeout: 5))
+        let start = footer.label
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let place = footer.label
+        XCTAssertNotEqual(place, start)
+        let percent = place.prefix(while: \.isNumber)
+        app.buttons["Close reader"].tap()
+        XCTAssertTrue(story.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(story.label.contains("Started · \(percent)%"), "Reader: \(place); row: \(story.label)")
+        element("later-favorites", in: app).tap()
+        assertVisible(element("later-item-test-archive", in: app), in: app)
+        XCTAssertTrue(story.label.contains("Started · \(percent)%"), story.label)
+    }
+
+    @MainActor
     func testReaderOrganizesLater() {
         continueAfterFailure = false
         let app = XCUIApplication()
