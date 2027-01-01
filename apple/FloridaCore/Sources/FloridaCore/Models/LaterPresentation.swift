@@ -64,6 +64,15 @@ extension LaterItem.Status {
 
 extension LaterItem {
     public var laterEstimateLabel: String { estMinutes.map { "\($0) min" } ?? "No estimate yet" }
+
+    public func readingStatus(position: Int?, percent: Int?, filtered: Bool) -> String {
+        guard kind == .article else { return filtered ? status.laterDisplayTitle : "" }
+        if status == .read { return "Read" }
+        let prefix = status == .archived ? "Archived · " : ""
+        guard position != nil else { return prefix + "Unread" }
+        guard let percent, percent > 0 else { return prefix + "Started" }
+        return prefix + "Started · \(percent)%"
+    }
 }
 
 extension CatchUpBlock {

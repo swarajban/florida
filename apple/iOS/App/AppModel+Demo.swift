@@ -31,12 +31,19 @@ extension AppModel {
                 let start = calendar.startOfDay(for: now).addingTimeInterval(18 * 3600)
                 let block = CatchUpBlock(id: "test-catch-up", startAt: start, endAt: start.addingTimeInterval(10 * 60),
                     items: [.init(id: item.id, title: item.title, site: item.site, url: url, estMinutes: 8)])
-                let items = UserDefaults.standard.bool(forKey: "uiLaterOrganization")
+                var items = UserDefaults.standard.bool(forKey: "uiLaterOrganization")
                     ? LaterOrganizationFixture.items(now: now) : [item]
+                if UserDefaults.standard.bool(forKey: "uiLaterProgress") {
+                    items = LaterOrganizationFixture.items(now: now)
+                    items[0].savedAt = now.addingTimeInterval(-36 * 86400)
+                    items[0].isFavorite = true
+                    items[3].readAt = nil
+                }
                 item = items[0]
                 try database.apply(SyncResponse(cursor: now.ISO8601Format(), laterItems: items, catchUpBlocks: [block]))
                 if readerFixture {
                     UserDefaults.standard.removeObject(forKey: "later-reader.position.test-story")
+                    UserDefaults.standard.removeObject(forKey: ReaderBookmark(id: item.id).percentKey)
                     UserDefaults.standard.removeObject(forKey: "later-reader.font")
                     let blocks = (1...40).map { index in
                         ["type": "paragraph", "runs": [["text": """
