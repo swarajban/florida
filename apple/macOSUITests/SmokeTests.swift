@@ -5,6 +5,53 @@ import XCTest
 /// Kept screenshots are exported from the result bundle by CI for light/dark visual review.
 final class SmokeTests: XCTestCase {
     @MainActor
+    func testOfflineLaterReader() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-uiAppearance", "light", "-uiLaterFixture", "YES",
+                               "-uiReaderFixture", "YES"]
+        addTeardownBlock {
+            print("Reader frames: \(app.windows.allElementsBoundByIndex.map(\.frame)); pages: \(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'reader-page-'")).allElementsBoundByIndex.map(\.identifier))")
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "Reader final state"
+            shot.lifetime = .keepAlways
+            self.add(shot)
+            app.terminate()
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["calendar-range-title"].waitForExistence(timeout: 10))
+        app.typeKey("g", modifierFlags: [])
+        app.typeKey("l", modifierFlags: [])
+        let search = app.textFields["later-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("ferry")
+        let row = app.buttons["later-item-test-story"]
+        XCTAssertTrue(app.buttons["later-item-test-story-two"].waitForNonExistence(timeout: 3))
+        row.click()
+        let reader = app.windows.containing(.button, identifier: "reader-back").firstMatch
+        let first = app.staticTexts["reader-page-1"]
+        let second = app.staticTexts["reader-page-2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        capture(reader, "The Night Ferry — Sepia")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(second.waitForExistence(timeout: 3))
+        app.typeKey(.leftArrow, modifierFlags: [])
+        XCTAssertTrue(first.waitForExistence(timeout: 3))
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(second.waitForExistence(timeout: 3))
+        app.buttons["reader-type"].click()
+        app.buttons["reader-paper-Black"].click()
+        _ = app.buttons["reader-paper-Black"].waitForNonExistence(timeout: 2)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(reader.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(search.value as? String == "ferry" && !app.buttons["later-item-test-story-two"].exists)
+        app.buttons["later-read"].click()
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        capture(reader, "The Night Ferry — Black")
+    }
+
+    @MainActor
     func testLaterFavoritesAcrossHistory() {
         continueAfterFailure = false
         let app = XCUIApplication()
