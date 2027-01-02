@@ -29,7 +29,7 @@ final class SmokeTests: XCTestCase {
         let row = app.buttons["later-item-test-story"]
         XCTAssertTrue(app.buttons["later-item-test-story-two"].waitForNonExistence(timeout: 3))
         row.doubleClick()
-        let reader = app.windows.containing(.button, identifier: "reader-back").firstMatch
+        let reader = app.windows["The Night Ferry"]
         let first = app.staticTexts["reader-page-1"]
         let display = NSScreen.screens[0].frame
         XCTAssertTrue(first.waitForExistence(timeout: 5) && reader.frame == display, "Expected full screen \(display)")
