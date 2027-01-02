@@ -1,0 +1,1 @@
+ALTER TABLE "later_items" ADD COLUMN "reading_progress" jsonb;

@@ -1,5 +1,19 @@
 import Foundation
 
+public struct ReadingProgress: Codable, Hashable, Sendable {
+    public let version: String
+    public let position: Int
+    public let percent: Int
+    public let movedAt: Date
+
+    public init(version: String, position: Int, percent: Int, movedAt: Date) {
+        self.version = version
+        self.position = position
+        self.percent = percent
+        self.movedAt = movedAt
+    }
+}
+
 public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
         case article, video, other
@@ -32,12 +46,13 @@ public struct LaterItem: Codable, Hashable, Identifiable, Sendable {
     public var updatedAt: Date
     public var deletedAt: Date?
     public var contentVersion: String?
+    public var readingProgress: ReadingProgress?
     private var receivedLabels: [String]?
     private var receivedFavorite: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, url, canonicalUrl, title, site, kind, estMinutes, enrichedAt, savedAt
-        case readAt, archivedAt, source, updatedAt, deletedAt, contentVersion
+        case readAt, archivedAt, source, updatedAt, deletedAt, contentVersion, readingProgress
         case receivedLabels = "labels", receivedFavorite = "isFavorite"
     }
 

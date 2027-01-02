@@ -23,6 +23,9 @@ export const laterItems = pgTable('later_items', {
   estMinutes: integer('est_minutes'),
   estMinutesExplicit: boolean('est_minutes_explicit').notNull().default(false),
   contentVersion: text('content_version'),
+  readingProgress: jsonb('reading_progress').$type<{
+    version: string; position: number; percent: number; movedAt: string
+  }>(),
   readerContent: jsonb('reader_content').$type<ReaderContent>(),
   readerAttempts: integer('reader_attempts').notNull().default(0),
   enrichedAt: ts('enriched_at'),
