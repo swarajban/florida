@@ -199,6 +199,9 @@ targets:
     platform: macOS
     sources:
       - macOS
+      - path: iOS/Tasks/Reader/Fonts
+        includes: ["Literata*"]
+        buildPhase: resources
       - Design/LaterOrganization.swift
       - Design/FloridaStyle.swift
       - Design/DeclinedInviteStyle.swift

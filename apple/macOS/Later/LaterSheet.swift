@@ -65,11 +65,16 @@ struct LaterSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Open") {
+                Button("Open Original") {
                     if let url = selected?.openURL { openURL(url) }
                 }
-                .keyboardShortcut(.defaultAction)
                 .disabled(selected?.openURL == nil)
+                .keyboardShortcut(.return, modifiers: selected?.kind == .article ? [.command] : [])
+                if let selected, selected.kind == .article {
+                    Button("Read") { model.openLater(selected) }
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("later-read")
+                }
                 Button("Mark read") {
                     if let selected {
                         error = model.writeLater { try $0.setLaterState(id: selected.id, action: .read) }
@@ -97,7 +102,7 @@ struct LaterSheet: View {
             }
         }
         .padding(16)
-        .frame(width: 680, height: 440)
+        .frame(width: 780, height: 460)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("later-sheet")
         .sheet(item: $editing) { LaterLabelEditor(item: $0) }
@@ -118,8 +123,14 @@ struct LaterSheet: View {
 }
 
 struct LaterLinkRow: View {
-    @Environment(\.openURL) private var openURL
+    @Environment(AppModel.self) private var model
     let item: LaterItem
+    @AppStorage private var percent: Int?
+
+    init(item: LaterItem) {
+        self.item = item
+        _percent = AppStorage(ReaderBookmark(id: item.id).percentKey)
+    }
 
     var body: some View {
         let symbol = switch item.kind {
@@ -128,12 +139,12 @@ struct LaterLinkRow: View {
         case .other: "link"
         }
         Button {
-            if let url = item.openURL { openURL(url) }
+            model.openLater(item)
         } label: {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).lineLimit(1)
-                    Text("\(item.site) · \(item.laterEstimateLabel)")
+                    Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -145,9 +156,19 @@ struct LaterLinkRow: View {
             }
         }
         .buttonStyle(.borderless)
+        .contextMenu {
+            if item.kind == .article { Button("Read") { model.openLater(item) } }
+            if let url = item.openURL { Link("Open Original", destination: url) }
+        }
         .disabled(item.openURL == nil)
         .accessibilityLabel(item.title)
-        .accessibilityValue("\(item.kind.rawValue.capitalized), \(item.site), \(item.laterEstimateLabel)")
+        .accessibilityValue("\(item.kind.rawValue.capitalized), \(detail)")
         .accessibilityIdentifier("later-item-\(item.id)")
+    }
+
+    private var detail: String {
+        let source = "\(item.site) · \(item.laterEstimateLabel)"
+        guard item.kind == .article, item.status != .read, let percent, percent > 0 else { return source }
+        return "\(source) · \(percent)%"
     }
 }

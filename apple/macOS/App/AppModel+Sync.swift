@@ -10,6 +10,7 @@ extension AppModel {
 
     /// Replaces the sync client and change stream for `config` (nil disconnects) and syncs.
     func applyConfig(_ config: ServerConfig?) {
+        if let syncClient { Task { await syncClient.cancelLaterContentPrefetch() } }
         self.config = config
         rejectedWriteCount = 0
         changeStream?.cancel()
@@ -92,6 +93,7 @@ extension AppModel {
         defer { syncsInFlight -= 1 }
         do {
             try await client.sync()
+            if client === syncClient { await client.prefetchLaterContent() }
             lastSyncAt = Date()
             let rejected = await client.lastRejectedWrites.count
             if client === syncClient { rejectedWriteCount = rejected }
