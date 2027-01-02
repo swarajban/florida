@@ -5,41 +5,40 @@ import SwiftUI
 final class ReaderWindow: NSWindow {
     private let session: ReadingSession
     private var swipe = ReaderSwipe()
-    var onClose: (() -> Void)?
+    override var canBecomeKey: Bool { true }
 
-    init(item: LaterItem, article: LaterArticle) {
+    init(item: LaterItem, article: LaterArticle, screen: NSScreen) {
         session = ReadingSession(article: article)
-        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 900, height: 800)
-        let size = CGSize(width: min(850, screen.width - 36), height: min(920, screen.height - 36))
-        super.init(contentRect: CGRect(origin: .zero, size: size),
-                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        super.init(contentRect: screen.frame, styleMask: .borderless,
                    backing: .buffered, defer: false)
         title = article.title
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
-        tabbingMode = .disallowed
-        minSize = NSSize(width: 540, height: 440)
+        collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         let host = NSHostingView(rootView: MacReader(session: session, item: item) { [weak self] in
-            self?.performClose(nil)
+            self?.close()
         })
         host.sizingOptions = []
-        host.frame = CGRect(origin: .zero, size: size)
+        host.frame = CGRect(origin: .zero, size: screen.frame.size)
         contentView = host
-        center()
-        setFrameAutosaveName("LaterReader")
+    }
+
+    func present() {
+        let previous = NSApp.presentationOptions
+        NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]
+        defer { NSApp.presentationOptions = previous }
+        NSApp.runModal(for: self)
+        orderOut(nil)
     }
 
     override func close() {
+        if NSApp.modalWindow === self { NSApp.stopModal() }
         super.close()
-        onClose?()
-        onClose = nil
     }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             switch event.keyCode {
-            case 53: performClose(nil)
+            case 53: close()
             case 123, 126, 116: session.turn(-1)
             case 124, 125, 121: session.turn(1)
             case 49: session.turn(event.modifierFlags.contains(.shift) ? -1 : 1)

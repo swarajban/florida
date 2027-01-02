@@ -27,11 +27,7 @@ struct LaterSheet: View {
             List(selection: $selectedID) {
                 ForEach(items) { item in
                     HStack {
-                        LaterLinkRow(item: item)
-                        Spacer()
-                        if scope.filtered {
-                            Text(item.status.laterDisplayTitle).font(.caption).foregroundStyle(.secondary)
-                        }
+                        LaterLinkRow(item: item, showsStatus: scope.filtered) { selectedID = item.id }
                         Button { editing = item } label: {
                             Label(item.labels.isEmpty ? "Add labels" : item.labels.joined(separator: " · "), systemImage: "tag")
                                 .lineLimit(2)
@@ -125,10 +121,14 @@ struct LaterSheet: View {
 struct LaterLinkRow: View {
     @Environment(AppModel.self) private var model
     let item: LaterItem
+    let showsStatus: Bool
+    let select: (() -> Void)?
     @AppStorage private var percent: Int?
 
-    init(item: LaterItem) {
+    init(item: LaterItem, showsStatus: Bool = false, select: (() -> Void)? = nil) {
         self.item = item
+        self.showsStatus = showsStatus
+        self.select = select
         _percent = AppStorage(ReaderBookmark(id: item.id).percentKey)
     }
 
@@ -139,21 +139,21 @@ struct LaterLinkRow: View {
         case .other: "link"
         }
         Button {
+            if let select, item.kind == .article, let event = NSApp.currentEvent,
+               event.type == .leftMouseUp || event.type == .leftMouseDown {
+                select()
+                guard event.clickCount == 2 else { return }
+            }
             model.openLater(item)
         } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).lineLimit(1)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            HStack {
+                linkLabel(symbol)
+                if select != nil { Spacer() }
+                if showsStatus {
+                    Text(item.status.laterDisplayTitle).font(.caption).foregroundStyle(.secondary)
                 }
-            } icon: {
-                Image(systemName: symbol)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(item.kind.rawValue.capitalized)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .contextMenu {
@@ -164,6 +164,22 @@ struct LaterLinkRow: View {
         .accessibilityLabel(item.title)
         .accessibilityValue("\(item.kind.rawValue.capitalized), \(detail)")
         .accessibilityIdentifier("later-item-\(item.id)")
+    }
+
+    private func linkLabel(_ symbol: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title).lineLimit(1)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(item.kind.rawValue.capitalized)
+        }
     }
 
     private var detail: String {

@@ -28,14 +28,19 @@ final class SmokeTests: XCTestCase {
         search.typeText("ferry")
         let row = app.buttons["later-item-test-story"]
         XCTAssertTrue(app.buttons["later-item-test-story-two"].waitForNonExistence(timeout: 3))
-        row.click()
+        row.doubleClick()
         let reader = app.windows.containing(.button, identifier: "reader-back").firstMatch
         let first = app.staticTexts["reader-page-1"]
-        let second = app.staticTexts["reader-page-2"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        capture(reader, "The Night Ferry — Sepia")
+        let display = NSScreen.screens[0].frame
+        XCTAssertTrue(first.waitForExistence(timeout: 5) && reader.frame == display, "Expected full screen \(display)")
+        let nextSpread = app.staticTexts.matching(NSPredicate(format: "identifier IN %@", ["reader-page-2", "reader-page-3"])).firstMatch
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "The Night Ferry — Full Screen"
+        shot.lifetime = .keepAlways
+        add(shot)
         app.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(second.waitForExistence(timeout: 3))
+        XCTAssertTrue(nextSpread.waitForExistence(timeout: 3))
+        let second = app.staticTexts[nextSpread.identifier]
         app.typeKey(.leftArrow, modifierFlags: [])
         XCTAssertTrue(first.waitForExistence(timeout: 3))
         app.typeKey(.space, modifierFlags: [])
@@ -47,7 +52,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(reader.waitForNonExistence(timeout: 4))
         XCTAssertTrue(search.value as? String == "ferry" && !app.buttons["later-item-test-story-two"].exists)
         app.buttons["later-read"].click()
-        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.waitForExistence(timeout: 5) && reader.frame == display)
         capture(reader, "The Night Ferry — Black")
     }
 
