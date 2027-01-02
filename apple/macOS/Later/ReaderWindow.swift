@@ -64,7 +64,7 @@ final class ReadingSession {
 
     init(article: LaterArticle) {
         self.article = article
-        bookmark = ReaderBookmark(id: article.itemId)
+        bookmark = ReaderBookmark(article: article)
         position = bookmark.position ?? 0
     }
 
@@ -78,6 +78,6 @@ final class ReadingSession {
         guard let book, let next = book.pages.turn(from: position, by: direction, columns: book.format.spread.columns)
         else { return }
         position = next
-        bookmark.save(position: next, pages: book.pages, columns: book.format.spread.columns)
+        bookmark.saveTurn(position: next, pages: book.pages, columns: book.format.spread.columns)
     }
 }

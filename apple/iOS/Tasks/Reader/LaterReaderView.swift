@@ -29,7 +29,7 @@ struct LaterReaderView: View {
         self.article = article
         self.item = item
         self.markRead = markRead
-        bookmark = ReaderBookmark(id: article.itemId)
+        bookmark = ReaderBookmark(article: article)
         _position = State(initialValue: bookmark.position ?? 0)
     }
 
@@ -77,7 +77,7 @@ struct LaterReaderView: View {
         guard let layout, let next = layout.positions.turn(from: position, by: direction, columns: layout.metrics.columns)
         else { return false }
         position = next
-        bookmark.save(position: next, pages: layout.positions, columns: layout.metrics.columns)
+        bookmark.saveTurn(position: next, pages: layout.positions, columns: layout.metrics.columns)
         return true
     }
 
