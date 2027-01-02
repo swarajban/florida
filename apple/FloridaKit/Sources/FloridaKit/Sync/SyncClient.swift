@@ -37,6 +37,8 @@ public actor SyncClient {
     let database: AppDatabase
     let api: ServerAPI
     private let diagnostics: DiagnosticsRecorder
+    private let bookmarkSuite: String?
+    private var restoredBookmarks = false
     private var syncInProgress = false
     private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     private var laterContentTask: Task<Void, Never>?
@@ -47,11 +49,12 @@ public actor SyncClient {
 
     public init(
         database: AppDatabase, config: ServerConfig, transport: any HTTPTransport = URLSessionTransport(),
-        diagnostics: DiagnosticsRecorder = .shared
+        diagnostics: DiagnosticsRecorder = .shared, bookmarkSuite: String? = nil
     ) {
         self.database = database
         api = ServerAPI(config: config, transport: transport)
         self.diagnostics = diagnostics
+        self.bookmarkSuite = bookmarkSuite
     }
 
     /// Pushes queued writes, then pulls and applies the server's changes even when a push failed,
@@ -229,7 +232,45 @@ public actor SyncClient {
                 return (pushed, error)
             }
         }
+        do {
+            pushed += try await pushBookmarks()
+        } catch SyncError.unauthorized {
+            throw SyncError.unauthorized
+        } catch {
+            return (pushed, error)
+        }
         return (pushed, nil)
+    }
+
+    private var bookmarkDefaults: UserDefaults {
+        bookmarkSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    }
+
+    private func pushBookmarks() async throws -> Int {
+        let queue = ReaderBookmark.pending(bookmarkDefaults)
+        var pushed = 0
+        for row in try database.bookmarkItems(ids: Array(queue.keys)) {
+            let id = row.id
+            guard let body = queue[id], row.deletedAt == nil else { continue }
+            let request = api.makeRequest(method: "PUT", path: "api/later/\(id)/progress", body: body)
+            let (data, response) = try await api.send(request)
+            switch response.statusCode {
+            case 200..<300:
+                let item = try api.decode(LaterItem.self, from: data)
+                guard item.id == id else { continue }
+                ReaderBookmark(id: id, defaults: bookmarkDefaults).receive(item)
+                pushed += 1
+            case 401:
+                throw SyncError.unauthorized
+            case 404 where api.serverError(data) == nil:
+                return pushed
+            case 400, 404:
+                continue
+            default:
+                throw SyncError.http(status: response.statusCode, body: api.errorMessage(data))
+            }
+        }
+        return pushed
     }
 
     private func recoverCategoryDeletions() async throws {
@@ -271,7 +312,22 @@ public actor SyncClient {
             let queryItems = cursor.map { [URLQueryItem(name: "since", value: $0)] } ?? []
             let request = api.makeRequest(method: "GET", path: "api/sync", queryItems: queryItems)
             let response: SyncResponse = try await api.perform(request)
+            if !restoredBookmarks {
+                for (id, version) in try database.cachedLaterVersions() {
+                    ReaderBookmark(id: id, defaults: bookmarkDefaults).bindLegacy(to: version)
+                }
+            }
             try database.apply(response)
+            let items = try restoredBookmarks
+                ? database.bookmarkItems(ids: response.laterItems.map(\.id))
+                : database.laterItems(status: nil)
+            for item in items {
+                ReaderBookmark(id: item.id, defaults: bookmarkDefaults).receive(item)
+            }
+            for item in response.laterItems where item.deletedAt != nil {
+                ReaderBookmark(id: item.id, defaults: bookmarkDefaults).reset()
+            }
+            restoredBookmarks = true
             diagnostics.record("sync", "pull-end", [
                 "cursor": .value(Self.diagnosticCursor(response.cursor)),
                 "tasks": .value(String(response.tasks.count)), "events": .value(String(response.events.count)),

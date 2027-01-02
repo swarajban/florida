@@ -2,6 +2,17 @@ import Foundation
 import GRDB
 
 extension AppDatabase {
+    func cachedLaterVersions() throws -> [(id: String, version: String)] {
+        try writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT itemId, version FROM laterContent").map { ($0["itemId"], $0["version"]) }
+        }
+    }
+
+    func bookmarkItems(ids: [String]) throws -> [LaterItem] {
+        guard !ids.isEmpty else { return [] }
+        return try writer.read { db in try LaterItem.filter(ids: ids).fetchAll(db) }
+    }
+
     public func laterArticle(id: String) throws -> LaterArticle? {
         let data = try writer.read { db in
             try Data.fetchOne(db, sql: "SELECT body FROM laterContent WHERE itemId = ?", arguments: [id])

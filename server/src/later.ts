@@ -1,4 +1,4 @@
-import { and, DrizzleQueryError, eq, getTableColumns, isNotNull, isNull } from 'drizzle-orm'
+import { and, DrizzleQueryError, eq, getTableColumns, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
@@ -17,6 +17,13 @@ export const laterCapture = z.object({
   estMinutes: z.number().int().min(1).max(1440).optional(),
 })
 const laterAction = z.object({ action: z.enum(['read', 'later', 'archive']), at: isoInstant.optional() })
+const readingProgress = z.object({
+  version: z.string().min(1).max(128),
+  position: z.number().int().min(0).max(2147483647),
+  percent: z.number().int().min(0).max(100),
+  movedAt: isoInstant.refine((value) => Date.parse(value) >= 0 && Date.parse(value) <= Date.now() + 300_000)
+    .transform((value) => new Date(value).toISOString()),
+})
 const label = z.string().transform((value) => value.replace(/\p{White_Space}+/gu, ' ').trim())
   .refine((name) => name.length > 0 && name.length <= 64 && !/[\p{Cc}\p{Cs}]/u.test(name), 'expected a label of 1–64 characters')
 export const laterLabels = z.array(label).transform((names) => {
@@ -132,6 +139,19 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
     if (!item) throw notFound('Later item')
     return c.json({ itemId, ...(item.content ?? { status: 'pending' as const }) })
   })
+  app.put(`${path}/:id/progress`, async (c) => {
+    const id = c.req.param('id')
+    const progress = readingProgress.parse(await c.req.json())
+    const current = laterItems.readingProgress
+    const [item] = await db.update(laterItems).set({ readingProgress: progress, updatedAt: writeTimestamp })
+      .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt), eq(laterItems.kind, 'article'),
+        eq(laterItems.contentVersion, progress.version),
+        or(isNull(current), sql`${current}->>'version' <> ${progress.version}`,
+          sql`(${current}->>'movedAt')::timestamptz < ${progress.movedAt}::timestamptz`)))
+      .returning(laterItemFields).catch(laterWriteError)
+    if (item) publish(false, false)
+    return c.json(item ?? await getLater(db, id))
+  })
   app.put(`${path}/:id`, async (c) => {
     const item = await saveLater(db, laterId.parse(c.req.param('id')), laterPut.parse(await c.req.json()))
     publish(needsLaterEnrichment(item))
@@ -146,7 +166,7 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
   app.delete(`${path}/:id`, async (c) => {
     const id = c.req.param('id')
     const [item] = await db.update(laterItems).set({
-      readerContent: null, contentVersion: null, deletedAt: writeTimestamp, updatedAt: writeTimestamp,
+      readerContent: null, contentVersion: null, readingProgress: null, deletedAt: writeTimestamp, updatedAt: writeTimestamp,
     })
       .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt))).returning({ id: laterItems.id })
     if (item === undefined) await getLater(db, id)

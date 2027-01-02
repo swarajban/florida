@@ -496,6 +496,10 @@ public final class AppDatabase: Sendable {
             }
             try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
         }
+        migrator.registerMigration("v19-later-progress") { db in
+            try db.alter(table: "laterItem") { $0.add(column: "readingProgress", .text) }
+            try db.execute(sql: "DELETE FROM syncState WHERE key = 'cursor'")
+        }
         return migrator
     }
 }
