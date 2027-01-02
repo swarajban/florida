@@ -248,24 +248,31 @@ public actor SyncClient {
 
     private func pushBookmarks() async throws -> Int {
         let queue = ReaderBookmark.pending(bookmarkDefaults)
+        guard !queue.isEmpty else { return 0 }
+        let rows = try database.bookmarkItems(ids: Array(queue.keys))
+        let live = Set(rows.filter { $0.deletedAt == nil }.map(\.id))
+        let synced = try database.cursor() != nil
         var pushed = 0
-        for row in try database.bookmarkItems(ids: Array(queue.keys)) {
-            let id = row.id
-            guard let body = queue[id], row.deletedAt == nil else { continue }
+        for (id, body) in queue {
+            let bookmark = ReaderBookmark(id: id, defaults: bookmarkDefaults)
+            guard live.contains(id) else {
+                if synced { bookmark.reject(body) }
+                continue
+            }
             let request = api.makeRequest(method: "PUT", path: "api/later/\(id)/progress", body: body)
             let (data, response) = try await api.send(request)
             switch response.statusCode {
             case 200..<300:
                 let item = try api.decode(LaterItem.self, from: data)
                 guard item.id == id else { continue }
-                ReaderBookmark(id: id, defaults: bookmarkDefaults).receive(item)
+                bookmark.receive(item, sent: body)
                 pushed += 1
             case 401:
                 throw SyncError.unauthorized
             case 404 where api.serverError(data) == nil:
                 return pushed
             case 400, 404:
-                continue
+                bookmark.reject(body)
             default:
                 throw SyncError.http(status: response.statusCode, body: api.errorMessage(data))
             }

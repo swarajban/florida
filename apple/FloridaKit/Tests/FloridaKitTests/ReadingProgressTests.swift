@@ -119,18 +119,50 @@ struct ReadingProgressTests {
         try await device.client.sync()
         let reader = ReaderBookmark(article: try article(), defaults: device.defaults, offsets: .phone)
         reader.saveTurn(position: 40, pages: phonePages, columns: 1, now: Fixtures.t0)
+        let sent = try #require(ReaderBookmark.pending(device.defaults)["story"])
         #expect(try await device.client.push() == 1)
         let accepted = await server.item
         reader.saveTurn(position: 80, pages: phonePages, columns: 1, now: Fixtures.t0.addingTimeInterval(1))
         try device.db.setLaterFavorite(id: "story", isFavorite: true)
         try device.db.setLaterState(id: "story", action: .read)
         try await device.client.pull()
-        reader.receive(accepted)
+        reader.receive(accepted, sent: sent)
+        reader.reject(sent)
         #expect(reader.position == 80 && reader.percent == 100)
         let saved = try #require(device.db.laterItems(status: .read).first)
         #expect(saved.isFavorite)
         #expect(try device.db.pendingWrites().count == 1)
         #expect(ReaderBookmark.pending(device.defaults).count == 1)
+    }
+
+    @Test func definitiveRejectionsKeepLocalPositionButDoNotRetryOrBlockOtherDevices() async throws {
+        let server = ProgressServer()
+        let device = try Device(server)
+        defer { device.clear() }
+        try await device.client.sync()
+        let reader = ReaderBookmark(article: try article(), defaults: device.defaults, offsets: .phone)
+        let empty = await server.item
+        for response in [ScriptedResponse.error(400, "clock skew"), .error(404, "missing"), try .ok(empty)] {
+            reader.saveTurn(position: 40, pages: phonePages, columns: 1, now: .distantFuture)
+            let transport = FakeTransport([response])
+            let client = device.restarted(transport)
+            _ = try await client.push()
+            #expect(reader.position == 40)
+            #expect(try await client.push() == 0)
+            #expect(transport.requests.count == 1)
+            #expect(ReaderBookmark.pending(device.defaults).isEmpty)
+        }
+        var remote = empty
+        remote.readingProgress = ReadingProgress(version: "v1", position: 21, percent: 25, movedAt: Fixtures.t0)
+        reader.receive(remote)
+        #expect(reader.position == 25)
+        var deleted = empty
+        deleted.deletedAt = Fixtures.t0
+        try device.db.apply(SyncResponse(cursor: "deleted", laterItems: [deleted]))
+        reader.saveTurn(position: 80, pages: phonePages, columns: 1)
+        #expect(try await device.client.push() == 0)
+        #expect(ReaderBookmark.pending(device.defaults).isEmpty)
+        #expect(await server.puts == 0)
     }
 
     @Test func migrationBackfillsProgressWithoutDroppingContentOrQueue() throws {

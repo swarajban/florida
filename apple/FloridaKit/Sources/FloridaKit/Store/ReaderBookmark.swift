@@ -2,7 +2,7 @@ import FloridaCore
 import Foundation
 
 public struct ReaderBookmark {
-    private static let lock = NSLock()
+    private static let lock = NSRecursiveLock()
     private static let queueKey = "later-reader.pending"
     private let id: String
     private let defaults: UserDefaults
@@ -40,12 +40,14 @@ public struct ReaderBookmark {
     }
 
     public var position: Int? {
-        guard let article else { return legacyPosition ?? progress?.position }
-        if let progress, progress.version == article.version {
-            return offsets.local(progress.position, in: article)
+        Self.lock.withLock {
+            guard let article else { return legacyPosition ?? progress?.position }
+            if let progress, progress.version == article.version {
+                return offsets.local(progress.position, in: article)
+            }
+            if version == nil || version == article.version { return legacyPosition }
+            return defaults.dictionary(forKey: previousKey)?[article.version] as? Int
         }
-        if version == nil || version == article.version { return legacyPosition }
-        return defaults.dictionary(forKey: previousKey)?[article.version] as? Int
     }
 
     public var percent: Int? { defaults.object(forKey: percentKey) as? Int }
@@ -94,7 +96,7 @@ public struct ReaderBookmark {
     }
 
     static func pending(_ defaults: UserDefaults) -> [String: Data] {
-        defaults.dictionary(forKey: queueKey) as? [String: Data] ?? [:]
+        lock.withLock { defaults.dictionary(forKey: queueKey) as? [String: Data] ?? [:] }
     }
 
     func bindLegacy(to cachedVersion: String) {
@@ -117,10 +119,22 @@ public struct ReaderBookmark {
         if queue.removeValue(forKey: id) != nil { defaults.set(queue, forKey: Self.queueKey) }
     }
 
-    func receive(_ item: LaterItem) {
-        guard item.deletedAt == nil else { reset(); return }
-        guard let next = item.contentVersion else { return }
+    func reject(_ sent: Data) {
         Self.lock.withLock {
+            guard Self.pending(defaults)[id] == sent else { return }
+            dequeue()
+            if defaults.data(forKey: progressKey) == sent { defaults.removeObject(forKey: progressKey) }
+        }
+    }
+
+    func receive(_ item: LaterItem, sent: Data? = nil) {
+        Self.lock.withLock {
+            if let sent, Self.pending(defaults)[id] != sent { return }
+            guard item.deletedAt == nil else { reset(); return }
+            if let sent, item.readingProgress == nil || item.readingProgress?.version != item.contentVersion {
+                reject(sent)
+            }
+            guard let next = item.contentVersion else { return }
             if let version, version != next {
                 if let legacyPosition { defaults.set([version: legacyPosition], forKey: previousKey) }
                 defaults.removeObject(forKey: positionKey)

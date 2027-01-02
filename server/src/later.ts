@@ -144,7 +144,7 @@ export function mountLater(app: Hono, db: Db, publish: (needsEnrichment: boolean
     const progress = readingProgress.parse(await c.req.json())
     const current = laterItems.readingProgress
     const [item] = await db.update(laterItems).set({ readingProgress: progress, updatedAt: writeTimestamp })
-      .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt), eq(laterItems.kind, 'article'),
+      .where(and(eq(laterItems.id, id), isNull(laterItems.deletedAt),
         eq(laterItems.contentVersion, progress.version),
         or(isNull(current), sql`${current}->>'version' <> ${progress.version}`,
           sql`(${current}->>'movedAt')::timestamptz < ${progress.movedAt}::timestamptz`)))

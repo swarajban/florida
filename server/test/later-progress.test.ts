@@ -41,10 +41,10 @@ it('syncs the last actual turn independently of Later edits and ignores stale de
     const read = await (await request('PATCH', 'later/story', edits)).json()
     expect(read).toMatchObject({ readingProgress: next, readAt: expect.any(String) })
     expect(await (await request('PUT', 'later/story', capture)).json()).toEqual(read)
-    await db.update(laterItems).set({ contentVersion: 'v2' })
+    await db.update(laterItems).set({ contentVersion: 'v2', kind: 'other' })
     const replacement = { ...old, version: 'v2' }
     expect(await (await put(replacement)).json()).toMatchObject({
-      readingProgress: replacement, readAt: read.readAt, labels: edits.labels, isFavorite: true,
+      kind: 'other', readingProgress: replacement, readAt: read.readAt, labels: edits.labels, isFavorite: true,
     })
     expect(await (await put(next)).json()).toMatchObject({ readingProgress: replacement })
     await request('DELETE', 'later/story')
