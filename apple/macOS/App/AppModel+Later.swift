@@ -9,12 +9,16 @@ extension AppModel {
             if let url = item.openURL { NSWorkspace.shared.open(url) }
             return
         }
+        guard readerWindow == nil, let screen = NSApp.keyWindow?.screen ?? mainWindow?.screen ?? NSScreen.main else { return }
         if catchUpDetailID != nil { catchUpDetailID = nil }
-        readerWindow?.close()
-        let reader = ReaderWindow(item: item, article: article)
-        reader.onClose = { [weak self] in self?.readerWindow = nil }
+        let reader = ReaderWindow(item: item, article: article, screen: screen)
         readerWindow = reader
-        reader.makeKeyAndOrderFront(nil)
+        RunLoop.main.perform { [weak self] in
+            MainActor.assumeIsolated {
+                reader.present()
+                self?.readerWindow = nil
+            }
+        }
     }
 
     func saveQuickAddLink(_ link: QuickAddLink) -> String? {
@@ -78,12 +82,12 @@ extension AppModel {
             "By the time I thought to open my notebook the woman with the violin was already standing by the door. A line of lamps appeared beyond her shoulder, one at a time, all the way up the hill.",
             "We stepped ashore and scattered. From the top of the ramp I turned to watch the captain walk the length of the empty cabin, switching off the lights.",
         ]
-        let blocks = paragraphs.enumerated().map { index, text in
+        let blocks = Array(repeating: paragraphs, count: 4).joined().enumerated().map { index, text in
             ["type": index == 4 ? "quote" : "paragraph", "runs": [["text": text]]] as [String: Any]
         }
         let data = try JSONSerialization.data(withJSONObject: [
             "itemId": "test-story", "version": "sample", "title": "The Night Ferry", "author": "Nora Ellis",
-            "site": "The Sound", "wordCount": 390, "blocks": blocks
+            "site": "The Sound", "wordCount": 1560, "blocks": blocks
         ])
         try database.cacheLaterArticle(JSONCoding.decoder.decode(LaterArticle.self, from: data))
     }
