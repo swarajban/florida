@@ -20,6 +20,7 @@ struct LaterReaderView: View {
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
     @State private var layout: ReaderLayout?
     @State private var position: Int
+    @State private var hasTurnedPage = false
     @State private var showControls = true
     @State private var showType = false
     private enum Presentation { case reading, settings, closing }
@@ -78,7 +79,13 @@ struct LaterReaderView: View {
         else { return false }
         position = next
         bookmark.saveTurn(position: next, pages: layout.positions, columns: layout.metrics.columns)
+        hasTurnedPage = true
         return true
+    }
+
+    private func closeReader() {
+        if hasTurnedPage { model.requestSync() }
+        dismiss()
     }
 
     private var toolbar: some View {
@@ -88,7 +95,7 @@ struct LaterReaderView: View {
         return HStack(spacing: 6) {
             Button {
                 presentation = .closing
-                dismiss()
+                closeReader()
             } label: {
                 Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
             }
@@ -130,7 +137,7 @@ struct LaterReaderView: View {
             if percent == 100, let markRead {
                 Button {
                     markRead()
-                    dismiss()
+                    closeReader()
                 } label: {
                     Label("Mark read", systemImage: "checkmark.circle").font(.subheadline.weight(.medium))
                 }
