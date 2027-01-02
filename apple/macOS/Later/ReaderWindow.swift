@@ -4,6 +4,7 @@ import SwiftUI
 
 final class ReaderWindow: NSWindow {
     private let session: ReadingSession
+    var hasTurnedPage: Bool { session.hasTurnedPage }
     private var swipe = ReaderSwipe()
     override var canBecomeKey: Bool { true }
 
@@ -60,11 +61,12 @@ final class ReadingSession {
     let article: LaterArticle
     private let bookmark: ReaderBookmark
     private(set) var position: Int
+    private(set) var hasTurnedPage = false
     private(set) var book: ReaderBook?
 
     init(article: LaterArticle) {
         self.article = article
-        bookmark = ReaderBookmark(id: article.itemId)
+        bookmark = ReaderBookmark(article: article)
         position = bookmark.position ?? 0
     }
 
@@ -78,6 +80,7 @@ final class ReadingSession {
         guard let book, let next = book.pages.turn(from: position, by: direction, columns: book.format.spread.columns)
         else { return }
         position = next
-        bookmark.save(position: next, pages: book.pages, columns: book.format.spread.columns)
+        bookmark.saveTurn(position: next, pages: book.pages, columns: book.format.spread.columns)
+        hasTurnedPage = true
     }
 }

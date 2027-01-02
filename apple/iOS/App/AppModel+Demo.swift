@@ -42,8 +42,7 @@ extension AppModel {
                 item = items[0]
                 try database.apply(SyncResponse(cursor: now.ISO8601Format(), laterItems: items, catchUpBlocks: [block]))
                 if readerFixture {
-                    UserDefaults.standard.removeObject(forKey: "later-reader.position.test-story")
-                    UserDefaults.standard.removeObject(forKey: ReaderBookmark(id: item.id).percentKey)
+                    ReaderBookmark(id: item.id).reset()
                     UserDefaults.standard.removeObject(forKey: "later-reader.font")
                     let blocks = (1...40).map { index in
                         ["type": "paragraph", "runs": [["text": """

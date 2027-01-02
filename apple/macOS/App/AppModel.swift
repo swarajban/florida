@@ -207,7 +207,11 @@ final class AppModel {
     @ObservationIgnored private var localeObserver: (any NSObjectProtocol)?
     /// The main window, so the menu bar can bring it back instead of opening another.
     @ObservationIgnored weak var mainWindow: NSWindow?
-    @ObservationIgnored var readerWindow: ReaderWindow?
+    @ObservationIgnored var readerWindow: ReaderWindow? {
+        didSet {
+            if readerWindow == nil, oldValue?.hasTurnedPage == true { scheduleSync() }
+        }
+    }
     @ObservationIgnored private var isStarted = false
 
     init(tokenStore: any TokenStore = KeychainTokenStore(), calendar: Calendar = .autoupdatingCurrent) {

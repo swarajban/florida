@@ -65,7 +65,8 @@ extension AppModel {
     }
 
     static func cacheReaderFixture(_ database: AppDatabase) throws {
-        for key in ["position.test-story", "percent.test-story", "paper", "size", "font", "margins", "spacing"] {
+        ReaderBookmark(id: "test-story").reset()
+        for key in ["paper", "size", "font", "margins", "spacing"] {
             UserDefaults.standard.removeObject(forKey: "later-reader.\(key)")
         }
         let paragraphs = [
